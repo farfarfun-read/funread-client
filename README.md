@@ -1,6 +1,6 @@
 # funread-client
 
-[funread](https://github.com/farfarfun/funread) 的 Flutter 客户端。
+[funread](https://github.com/farfarfun-read/funread) 的 Flutter 客户端。
 
 funread 是一个自托管的小说 / RSS 阅读器。这个仓库是它的原生客户端，和已有的
 `funread-web`（Vue 3）**并行存在**：web 端仍然是桌面浏览器上的主力形态，
