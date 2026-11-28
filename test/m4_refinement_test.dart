@@ -347,6 +347,8 @@ void main() {
         sourceType: 'book',
         urlId: 101,
         name: '原始笔趣阁',
+        enabled: true,
+        weight: 0,
       );
       await tester.pumpWidget(
         wrap(services, const BookSourceEditScreen(source: source)),
