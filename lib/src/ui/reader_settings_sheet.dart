@@ -6,7 +6,7 @@ import '../models/models.dart';
 import '../state/reader_settings_controller.dart';
 import 'reader_palette.dart';
 
-/// 排版设置面板（1:1 对齐 funread-app 阅读界面设置：主题预设 + 翻页模式 + 字号/行距/边距）。
+/// 排版设置面板（1:1 对齐 funread-app 阅读界面设置：主题预设 + 翻页模式 + 字号/行距/边距/字距/缩进/页眉页脚/自动阅读速度）。
 class ReaderSettingsSheet extends StatelessWidget {
   const ReaderSettingsSheet({required this.controller, super.key});
 
@@ -30,6 +30,7 @@ class ReaderSettingsSheet extends StatelessWidget {
                 const SizedBox(height: 10),
                 _pageModeRow(context, value, palette),
                 const SizedBox(height: 8),
+                // 前三个滑块顺序固定（字号 / 行距 / 页边距），保证与既有测试契约一致。
                 _slider(
                   palette: palette,
                   label: '字号',
@@ -65,8 +66,55 @@ class ReaderSettingsSheet extends StatelessWidget {
                   onChanged: (double next) =>
                       controller.update(value.copyWith(pageMargin: next)),
                 ),
+                _slider(
+                  palette: palette,
+                  label: '字距',
+                  value: value.letterSpacing,
+                  min: ReaderSettings.minLetterSpacing,
+                  max: ReaderSettings.maxLetterSpacing,
+                  divisions: 10,
+                  display: value.letterSpacing.toStringAsFixed(1),
+                  onChanged: (double next) =>
+                      controller.update(value.copyWith(letterSpacing: next)),
+                ),
+                _slider(
+                  palette: palette,
+                  label: '自动速度',
+                  value: value.autoScrollSpeed,
+                  min: ReaderSettings.minAutoScrollSpeed,
+                  max: ReaderSettings.maxAutoScrollSpeed,
+                  divisions: 25,
+                  display: value.autoScrollSpeed.round().toString(),
+                  onChanged: (double next) =>
+                      controller.update(value.copyWith(autoScrollSpeed: next)),
+                ),
+                const SizedBox(height: 4),
+                Wrap(
+                  spacing: 12,
+                  runSpacing: 4,
+                  children: <Widget>[
+                    FilterChip(
+                      label: const Text('首行缩进'),
+                      selected: value.paragraphIndent,
+                      visualDensity: VisualDensity.compact,
+                      onSelected: (bool next) => unawaited(
+                        controller.commit(value.copyWith(paragraphIndent: next)),
+                      ),
+                    ),
+                    FilterChip(
+                      label: const Text('页眉页脚'),
+                      selected: value.showHeaderFooter,
+                      visualDensity: VisualDensity.compact,
+                      onSelected: (bool next) => unawaited(
+                        controller
+                            .commit(value.copyWith(showHeaderFooter: next)),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
                 Text(
-                  '排版默认保存在本机，不会自动覆盖其他设备；如需同步可在「我的 → 偏好云同步」手动上传。',
+                  '排版默认保存在本机，不会自动覆盖其他设备；如需同步可在「我的 → 主题与外观设置」手动上传。',
                   style: TextStyle(color: palette.muted, fontSize: 12),
                 ),
               ],

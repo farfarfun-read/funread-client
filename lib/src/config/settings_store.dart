@@ -15,6 +15,8 @@ class SettingsStore {
   static const String _authTokenIdKey = 'auth_token_id';
   static const String _readerKey = 'reader_settings';
   static const String _themeKey = 'theme_config';
+  static const String _searchHistoryKey = 'search_history';
+  static const String _themePresetsKey = 'theme_presets';
 
   Future<String> loadApiBase() async {
     try {
@@ -104,6 +106,49 @@ class SettingsStore {
     try {
       final SharedPreferences prefs = await SharedPreferences.getInstance();
       await prefs.setString(_themeKey, jsonEncode(value.toJson()));
+    } catch (_) {
+      return;
+    }
+  }
+
+  Future<List<String>> loadSearchHistory() async {
+    try {
+      final SharedPreferences prefs = await SharedPreferences.getInstance();
+      return prefs.getStringList(_searchHistoryKey) ?? const <String>[];
+    } catch (_) {
+      return const <String>[];
+    }
+  }
+
+  Future<void> saveSearchHistory(List<String> items) async {
+    try {
+      final SharedPreferences prefs = await SharedPreferences.getInstance();
+      await prefs.setStringList(_searchHistoryKey, items.take(20).toList());
+    } catch (_) {
+      return;
+    }
+  }
+
+  Future<List<JsonMap>> loadThemePresets() async {
+    try {
+      final SharedPreferences prefs = await SharedPreferences.getInstance();
+      final String? raw = prefs.getString(_themePresetsKey);
+      if (raw == null || raw.isEmpty) return const <JsonMap>[];
+      final Object? decoded = jsonDecode(raw);
+      if (decoded is! List) return const <JsonMap>[];
+      return <JsonMap>[
+        for (final Object? item in decoded)
+          if (item is Map) item.cast<String, dynamic>(),
+      ];
+    } catch (_) {
+      return const <JsonMap>[];
+    }
+  }
+
+  Future<void> saveThemePresets(List<JsonMap> presets) async {
+    try {
+      final SharedPreferences prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_themePresetsKey, jsonEncode(presets));
     } catch (_) {
       return;
     }

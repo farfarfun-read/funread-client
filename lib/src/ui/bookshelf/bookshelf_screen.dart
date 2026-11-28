@@ -15,11 +15,15 @@ import '../widgets/funread_icon.dart';
 
 enum BookshelfLayoutMode { list, grid }
 
+/// 对齐 funread-app 书架双样式：样式 1 分组 Tab 横滑 / 样式 2 分组文件夹下钻。
+enum BookshelfGroupStyle { tabs, folders }
+
 enum BookshelfSortMode { pinnedAndRecent, title, unread }
 
 /// 1:1 复刻 funread-app `BookshelfScreen`：
-/// 分组 Tab 筛选、列表/多列自适应网格切换、置顶/编辑/移动分组/清理本地缓存长按菜单、
-/// 下拉检查更新与批量书架管理模式。
+/// - 样式 1（分组 Tab 横滑）/ 样式 2（分组文件夹 4 封面拼图下钻）
+/// - 列表（含阅读进度条）与 3–6 列自适应网格切换 + 封面文字叠层
+/// - 长按菜单（置顶 / 编辑 / 移组 / 清理本地缓存 / 移出）+ 下拉检查更新 + 批量管理
 class BookshelfScreen extends StatefulWidget {
   const BookshelfScreen({
     required this.onOpenSearch,
@@ -42,8 +46,14 @@ class _BookshelfScreenState extends State<BookshelfScreen>
   bool _initialized = false;
 
   BookshelfLayoutMode _layout = BookshelfLayoutMode.list;
+  BookshelfGroupStyle _groupStyle = BookshelfGroupStyle.tabs;
   BookshelfSortMode _sort = BookshelfSortMode.pinnedAndRecent;
-  String? _selectedGroup; // null = 全部, '' = 未分组, 其他 = 分组名
+
+  /// 样式 1 当前选中的分组（null = 全部, '' = 未分组, 其他 = 分组名）。
+  String? _selectedGroup;
+
+  /// 样式 2 当前下钻打开的文件夹分组（null = 根目录）。
+  String? _openedFolder;
 
   bool _manageMode = false;
   final Set<String> _selectedKeys = <String>{};
@@ -93,17 +103,17 @@ class _BookshelfScreenState extends State<BookshelfScreen>
     }
   }
 
-  List<String?> get _groupTabs {
+  List<String> get _namedGroups {
     final Set<String> named = <String>{};
-    bool hasUngrouped = false;
     for (final ShelfBook book in _books) {
-      if (book.group.isEmpty) {
-        hasUngrouped = true;
-      } else {
-        named.add(book.group);
-      }
+      if (book.group.isNotEmpty) named.add(book.group);
     }
-    final List<String> sortedNamed = named.toList()..sort();
+    return named.toList()..sort();
+  }
+
+  List<String?> get _groupTabs {
+    final List<String> sortedNamed = _namedGroups;
+    final bool hasUngrouped = _books.any((ShelfBook b) => b.group.isEmpty);
     return <String?>[
       null,
       ...sortedNamed,
@@ -111,10 +121,10 @@ class _BookshelfScreenState extends State<BookshelfScreen>
     ];
   }
 
-  List<ShelfBook> get _visibleBooks {
+  List<ShelfBook> _sortedBooksFor(String? groupFilter) {
     final List<ShelfBook> filtered = <ShelfBook>[
       for (final ShelfBook book in _books)
-        if (_selectedGroup == null || book.group == _selectedGroup) book,
+        if (groupFilter == null || book.group == groupFilter) book,
     ];
     filtered.sort((ShelfBook a, ShelfBook b) {
       if (a.pinned != b.pinned) return a.pinned ? -1 : 1;
@@ -130,6 +140,12 @@ class _BookshelfScreenState extends State<BookshelfScreen>
     });
     return filtered;
   }
+
+  List<ShelfBook> get _visibleBooks => _sortedBooksFor(
+        _groupStyle == BookshelfGroupStyle.folders
+            ? (_openedFolder ?? '')
+            : _selectedGroup,
+      );
 
   void _openBook(ShelfBook book) {
     if (_manageMode) {
@@ -180,54 +196,76 @@ class _BookshelfScreenState extends State<BookshelfScreen>
   }
 
   Future<void> _editBookDialog(ShelfBook book) async {
-    final TextEditingController nameCtrl = TextEditingController(text: book.name);
+    final TextEditingController nameCtrl =
+        TextEditingController(text: book.name);
     final TextEditingController authorCtrl =
         TextEditingController(text: book.author);
+    final TextEditingController coverCtrl =
+        TextEditingController(text: book.coverUrl);
     final TextEditingController groupCtrl =
         TextEditingController(text: book.group);
+    bool canUpdate = book.canUpdate;
     final bool? ok = await showDialog<bool>(
       context: context,
-      builder: (BuildContext dialogContext) => AlertDialog(
-        title: const Text('编辑书籍信息'),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: <Widget>[
-            TextField(
-              controller: nameCtrl,
-              decoration: const InputDecoration(labelText: '书名'),
+      builder: (BuildContext dialogContext) => StatefulBuilder(
+        builder: (BuildContext ctx, StateSetter setLocal) => AlertDialog(
+          title: const Text('编辑书籍信息'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                TextField(
+                  controller: nameCtrl,
+                  decoration: const InputDecoration(labelText: '书名'),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: authorCtrl,
+                  decoration: const InputDecoration(labelText: '作者'),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: coverCtrl,
+                  decoration: const InputDecoration(labelText: '封面 URL'),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: groupCtrl,
+                  decoration: const InputDecoration(
+                    labelText: '分组',
+                    hintText: '留空为未分组',
+                  ),
+                ),
+                SwitchListTile(
+                  dense: true,
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('允许检查更新'),
+                  value: canUpdate,
+                  onChanged: (bool v) => setLocal(() => canUpdate = v),
+                ),
+              ],
             ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: authorCtrl,
-              decoration: const InputDecoration(labelText: '作者'),
+          ),
+          actions: <Widget>[
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text('取消'),
             ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: groupCtrl,
-              decoration: const InputDecoration(
-                labelText: '分组',
-                hintText: '留空为未分组',
-              ),
+            FilledButton(
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: const Text('保存'),
             ),
           ],
         ),
-        actions: <Widget>[
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: const Text('保存'),
-          ),
-        ],
       ),
     );
     final String nextName = nameCtrl.text.trim();
     final String nextAuthor = authorCtrl.text.trim();
+    final String nextCover = coverCtrl.text.trim();
     final String nextGroup = groupCtrl.text.trim();
     nameCtrl.dispose();
     authorCtrl.dispose();
+    coverCtrl.dispose();
     groupCtrl.dispose();
     if (ok != true || !mounted) return;
     try {
@@ -235,7 +273,9 @@ class _BookshelfScreenState extends State<BookshelfScreen>
             book.bookKey,
             name: nextName.isEmpty ? null : nextName,
             author: nextAuthor.isEmpty ? null : nextAuthor,
+            coverUrl: nextCover,
             group: nextGroup,
+            canUpdate: canUpdate,
           );
       if (!mounted) return;
       await _loadShelf();
@@ -345,7 +385,7 @@ class _BookshelfScreenState extends State<BookshelfScreen>
                 ),
                 ListTile(
                   leading: const FunReadIcon('ic_edit', size: 22),
-                  title: const Text('编辑信息 / 分组'),
+                  title: const Text('编辑信息 / 封面 / 分组'),
                   onTap: () {
                     Navigator.of(sheetContext).pop();
                     unawaited(_editBookDialog(book));
@@ -405,9 +445,15 @@ class _BookshelfScreenState extends State<BookshelfScreen>
     final OfflineDownloadController offline = AppScope.of(context).offline;
     final List<String?> groups = _groupTabs;
 
+    final String barTitle = _manageMode
+        ? '已选 ${_selectedKeys.length} 本'
+        : (_groupStyle == BookshelfGroupStyle.folders && _openedFolder != null
+            ? '分组：$_openedFolder'
+            : '书架');
+
     return Scaffold(
       appBar: AppBar(
-        title: Text(_manageMode ? '已选 ${_selectedKeys.length} 本' : '书架'),
+        title: Text(barTitle),
         leading: _manageMode
             ? IconButton(
                 onPressed: () => setState(() {
@@ -416,7 +462,14 @@ class _BookshelfScreenState extends State<BookshelfScreen>
                 }),
                 icon: const Icon(Icons.close),
               )
-            : null,
+            : (_groupStyle == BookshelfGroupStyle.folders &&
+                    _openedFolder != null
+                ? IconButton(
+                    tooltip: '返回全部书架',
+                    onPressed: () => setState(() => _openedFolder = null),
+                    icon: const Icon(Icons.arrow_back),
+                  )
+                : null),
         actions: _manageMode
             ? <Widget>[
                 TextButton(
@@ -442,8 +495,9 @@ class _BookshelfScreenState extends State<BookshelfScreen>
                   icon: const FunReadIcon('ic_search', size: 22),
                 ),
                 IconButton(
-                  tooltip:
-                      _layout == BookshelfLayoutMode.list ? '切换网格视图' : '切换列表视图',
+                  tooltip: _layout == BookshelfLayoutMode.list
+                      ? '切换网格视图'
+                      : '切换列表视图',
                   onPressed: () => setState(() {
                     _layout = _layout == BookshelfLayoutMode.list
                         ? BookshelfLayoutMode.grid
@@ -467,8 +521,19 @@ class _BookshelfScreenState extends State<BookshelfScreen>
                           _manageMode = true;
                           _selectedKeys.clear();
                         });
+                      case 'style_tabs':
+                        setState(() {
+                          _groupStyle = BookshelfGroupStyle.tabs;
+                          _openedFolder = null;
+                        });
+                      case 'style_folders':
+                        setState(() {
+                          _groupStyle = BookshelfGroupStyle.folders;
+                          _openedFolder = null;
+                        });
                       case 'sort_recent':
-                        setState(() => _sort = BookshelfSortMode.pinnedAndRecent);
+                        setState(
+                            () => _sort = BookshelfSortMode.pinnedAndRecent);
                       case 'sort_title':
                         setState(() => _sort = BookshelfSortMode.title);
                       case 'sort_unread':
@@ -481,6 +546,15 @@ class _BookshelfScreenState extends State<BookshelfScreen>
                       const <PopupMenuEntry<String>>[
                     PopupMenuItem<String>(value: 'update', child: Text('检查更新')),
                     PopupMenuItem<String>(value: 'manage', child: Text('书架管理')),
+                    PopupMenuDivider(),
+                    PopupMenuItem<String>(
+                      value: 'style_tabs',
+                      child: Text('样式 1：分组标签'),
+                    ),
+                    PopupMenuItem<String>(
+                      value: 'style_folders',
+                      child: Text('样式 2：分组文件夹'),
+                    ),
                     PopupMenuDivider(),
                     PopupMenuItem<String>(
                       value: 'sort_recent',
@@ -505,7 +579,7 @@ class _BookshelfScreenState extends State<BookshelfScreen>
       ),
       body: Column(
         children: <Widget>[
-          if (groups.length > 1)
+          if (_groupStyle == BookshelfGroupStyle.tabs && groups.length > 1)
             SizedBox(
               height: 40,
               child: ListView.separated(
@@ -615,8 +689,7 @@ class _BookshelfScreenState extends State<BookshelfScreen>
       );
     }
 
-    final List<ShelfBook> visible = _visibleBooks;
-    if (visible.isEmpty) {
+    if (_books.isEmpty) {
       return ListView(
         children: <Widget>[
           const SizedBox(height: 120),
@@ -658,6 +731,36 @@ class _BookshelfScreenState extends State<BookshelfScreen>
       );
     }
 
+    // 样式 2 根目录：先展示分组文件夹（4 封面拼图）+ 下方未分组书籍。
+    if (_groupStyle == BookshelfGroupStyle.folders && _openedFolder == null) {
+      final List<String> folders = _namedGroups;
+      final List<ShelfBook> ungrouped = _sortedBooksFor('');
+      return ListView(
+        padding: const EdgeInsets.all(DesignTokens.spacingMd),
+        children: <Widget>[
+          if (folders.isNotEmpty) ...<Widget>[
+            Wrap(
+              spacing: 12,
+              runSpacing: 12,
+              children: <Widget>[
+                for (final String folder in folders)
+                  _FolderCard(
+                    name: folder,
+                    books: _sortedBooksFor(folder),
+                    colors: colors,
+                    onTap: () => setState(() => _openedFolder = folder),
+                  ),
+              ],
+            ),
+            if (ungrouped.isNotEmpty) const Divider(height: 24),
+          ],
+          for (final ShelfBook book in ungrouped)
+            _buildListTile(book, colors, offline),
+        ],
+      );
+    }
+
+    final List<ShelfBook> visible = _visibleBooks;
     if (_layout == BookshelfLayoutMode.grid) {
       return LayoutBuilder(
         builder: (BuildContext context, BoxConstraints constraints) {
@@ -696,110 +799,209 @@ class _BookshelfScreenState extends State<BookshelfScreen>
     return ListView.separated(
       itemCount: visible.length,
       separatorBuilder: (BuildContext context, int index) => const Divider(),
-      itemBuilder: (BuildContext context, int index) {
-        final ShelfBook book = visible[index];
-        final int cachedCount = offline.cachedIndexesSync(book.bookKey).length;
-        final String readingHint = book.progress != null &&
-                book.progress!.chapterName.isNotEmpty
-            ? '读至：${book.progress!.chapterName}'
-            : (book.author.isNotEmpty ? book.author : '未开始阅读');
-        return ListTile(
-          contentPadding: const EdgeInsets.symmetric(
-            horizontal: DesignTokens.spacingLg,
-            vertical: DesignTokens.spacingXs,
+      itemBuilder: (BuildContext context, int index) =>
+          _buildListTile(visible[index], colors, offline),
+    );
+  }
+
+  Widget _buildListTile(
+    ShelfBook book,
+    AppColors colors,
+    OfflineDownloadController offline,
+  ) {
+    final int cachedCount = offline.cachedIndexesSync(book.bookKey).length;
+    final String readingHint = book.progress != null &&
+            book.progress!.chapterName.isNotEmpty
+        ? '读至：${book.progress!.chapterName}'
+        : (book.author.isNotEmpty ? book.author : '未开始阅读');
+    final double? readRatio =
+        (book.chapterCount > 0 && book.progress != null)
+            ? ((book.progress!.chapterIndex + 1) / book.chapterCount)
+                .clamp(0.0, 1.0)
+            : null;
+    return ListTile(
+      contentPadding: const EdgeInsets.symmetric(
+        horizontal: DesignTokens.spacingLg,
+        vertical: DesignTokens.spacingXs,
+      ),
+      leading: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          if (_manageMode)
+            Checkbox(
+              value: _selectedKeys.contains(book.bookKey),
+              onChanged: (_) => _openBook(book),
+            ),
+          ClipRRect(
+            borderRadius: DesignTokens.borderRadiusSm,
+            child: BookCover(
+              url: book.coverUrl,
+              title: book.name,
+              author: book.author,
+              width: 48,
+              height: 68,
+            ),
           ),
-          leading: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              if (_manageMode)
-                Checkbox(
-                  value: _selectedKeys.contains(book.bookKey),
-                  onChanged: (_) => _openBook(book),
-                ),
-              ClipRRect(
+        ],
+      ),
+      title: Row(
+        children: <Widget>[
+          if (book.pinned)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+              margin: const EdgeInsets.only(right: 6),
+              decoration: BoxDecoration(
+                color: colors.accent.withValues(alpha: 0.14),
                 borderRadius: DesignTokens.borderRadiusSm,
-                child: BookCover(url: book.coverUrl, width: 48, height: 68),
               ),
-            ],
+              child: Text(
+                '置顶',
+                style: TextStyle(color: colors.accent, fontSize: 10),
+              ),
+            ),
+          Expanded(
+            child: Text(
+              book.name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
           ),
-          title: Row(
+        ],
+      ),
+      subtitle: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          const SizedBox(height: 2),
+          Text(
+            readingHint,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(color: colors.secondaryText, fontSize: 12),
+          ),
+          Row(
             children: <Widget>[
-              if (book.pinned) ...<Widget>[
-                Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
-                  margin: const EdgeInsets.only(right: 6),
-                  decoration: BoxDecoration(
-                    color: colors.accent.withValues(alpha: 0.14),
-                    borderRadius: DesignTokens.borderRadiusSm,
-                  ),
+              if (book.lastChapter.isNotEmpty)
+                Expanded(
                   child: Text(
-                    '置顶',
-                    style: TextStyle(color: colors.accent, fontSize: 10),
+                    '最新：${book.lastChapter}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(color: colors.summaryText, fontSize: 12),
                   ),
                 ),
-              ],
-              Expanded(
-                child: Text(
-                  book.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+              if (cachedCount > 0)
+                Padding(
+                  padding: const EdgeInsets.only(left: 6),
+                  child: Text(
+                    '离线 $cachedCount 章',
+                    style: TextStyle(color: colors.accent, fontSize: 11),
+                  ),
                 ),
-              ),
             ],
           ),
-          subtitle: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              const SizedBox(height: 2),
-              Text(
-                readingHint,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(color: colors.secondaryText, fontSize: 12),
+          if (readRatio != null) ...<Widget>[
+            const SizedBox(height: 4),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(2),
+              child: LinearProgressIndicator(
+                value: readRatio,
+                minHeight: 2.5,
+                backgroundColor: colors.divider,
               ),
-              Row(
+            ),
+          ],
+        ],
+      ),
+      trailing: book.unread > 0
+          ? Container(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+              decoration: BoxDecoration(
+                color: colors.accent,
+                borderRadius: DesignTokens.borderRadiusSm,
+              ),
+              child: Text(
+                '${book.unread}',
+                style: const TextStyle(color: Colors.white, fontSize: 11),
+              ),
+            )
+          : null,
+      onTap: () => _openBook(book),
+      onLongPress: _manageMode ? null : () => _showBookActions(book),
+    );
+  }
+}
+
+class _FolderCard extends StatelessWidget {
+  const _FolderCard({
+    required this.name,
+    required this.books,
+    required this.colors,
+    required this.onTap,
+  });
+
+  final String name;
+  final List<ShelfBook> books;
+  final AppColors colors;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final List<ShelfBook> preview = books.take(4).toList();
+    return InkWell(
+      onTap: onTap,
+      borderRadius: DesignTokens.borderRadiusDefault,
+      child: Container(
+        width: 116,
+        padding: const EdgeInsets.all(8),
+        decoration: BoxDecoration(
+          color: colors.bottomBackground,
+          borderRadius: DesignTokens.borderRadiusDefault,
+          border: Border.all(
+            color: colors.divider,
+            width: DesignTokens.strokeHairline,
+          ),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            SizedBox(
+              height: 96,
+              child: GridView.count(
+                crossAxisCount: 2,
+                mainAxisSpacing: 3,
+                crossAxisSpacing: 3,
+                physics: const NeverScrollableScrollPhysics(),
                 children: <Widget>[
-                  if (book.lastChapter.isNotEmpty)
-                    Expanded(
-                      child: Text(
-                        '最新：${book.lastChapter}',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style:
-                            TextStyle(color: colors.summaryText, fontSize: 12),
-                      ),
-                    ),
-                  if (cachedCount > 0)
-                    Padding(
-                      padding: const EdgeInsets.only(left: 6),
-                      child: Text(
-                        '离线 $cachedCount 章',
-                        style: TextStyle(color: colors.accent, fontSize: 11),
+                  for (final ShelfBook book in preview)
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(3),
+                      child: BookCover(
+                        url: book.coverUrl,
+                        width: double.infinity,
+                        height: double.infinity,
                       ),
                     ),
                 ],
               ),
-            ],
-          ),
-          trailing: book.unread > 0
-              ? Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-                  decoration: BoxDecoration(
-                    color: colors.accent,
-                    borderRadius: DesignTokens.borderRadiusSm,
-                  ),
-                  child: Text(
-                    '${book.unread}',
-                    style: const TextStyle(color: Colors.white, fontSize: 11),
-                  ),
-                )
-              : null,
-          onTap: () => _openBook(book),
-          onLongPress: _manageMode ? null : () => _showBookActions(book),
-        );
-      },
+            ),
+            const SizedBox(height: 6),
+            Text(
+              name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: colors.primaryText,
+                fontSize: 13,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+            Text(
+              '共 ${books.length} 本',
+              style: TextStyle(color: colors.secondaryText, fontSize: 11),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
@@ -840,6 +1042,8 @@ class _GridBookCard extends StatelessWidget {
                   borderRadius: DesignTokens.borderRadiusDefault,
                   child: BookCover(
                     url: book.coverUrl,
+                    title: book.name,
+                    author: book.author,
                     width: double.infinity,
                     height: double.infinity,
                   ),

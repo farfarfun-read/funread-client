@@ -40,6 +40,7 @@ class ReaderController extends ChangeNotifier {
   final FunreadApi _api;
   final OfflineDownloadController? _offline;
   bool _fromLocalCache = false;
+  DateTime _readStartedAt = DateTime.now();
 
   // 下面三个都会被换源整组换掉（[adoptSource]）：换源之后 BookInfo 的
   // variables 是上一个源的规则状态、目录序号的含义也变了，一个都不能沿用。
@@ -183,11 +184,29 @@ class ReaderController extends ChangeNotifier {
     }
   }
 
+  /// 上报本段连续阅读时长（>= 5 秒才发请求，离线或未登录静默跳过）。
+  Future<void> flushReadDuration() async {
+    final DateTime now = DateTime.now();
+    final int deltaMs = now.difference(_readStartedAt).inMilliseconds;
+    _readStartedAt = now;
+    if (!_onShelf || _ref.bookKey.isEmpty || deltaMs < 5000) return;
+    try {
+      await _api.features.recordReadHeartbeat(
+        bookKey: _ref.bookKey,
+        bookName: _info.name.isEmpty ? _ref.name : _info.name,
+        deltaMs: deltaMs.clamp(1000, 3600000),
+      );
+    } on ApiException {
+      // 离线或会话失效时不打断阅读。
+    }
+  }
+
   /// 跳到目录里的第 [target] 章。越界直接忽略。
   Future<void> goTo(int target) async {
     if (target < 0 || target >= _chapters.length || target == _position) return;
-    // 翻章前把当前这一章读到哪落下去，否则节流窗口里的那一段就丢了。
+    // 翻章前把当前这一章读到哪落下去，并顺手结算这一章的阅读时长。
     await flush();
+    unawaited(flushReadDuration());
     _position = target;
     _restoreOffset = 0;
     _pendingOffset = 0;

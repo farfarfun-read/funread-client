@@ -3,19 +3,21 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 
 import '../app_scope.dart';
+import '../config/settings_store.dart';
 import '../models/models.dart';
 import '../state/auth_controller.dart';
 import '../state/book_search_controller.dart';
+import '../theme/app_colors.dart';
+import '../theme/design_tokens.dart';
 import 'book_cover.dart';
 import 'book_sheet.dart';
 
-/// 搜索页：整条阅读链路的入口。
-///
-/// 点一条结果先弹详情面板（一本书往往有好几个源），在面板里选一个源才进详情页。
-/// 不替用户挑源：哪个源真能读出正文，要到目录 / 正文那一步才知道，
-/// 自动选第一个就等于把「这个源挂了」说成「这本书读不了」。
+/// 1:1 对齐 funread-app `SearchScreen`：
+/// 搜索历史持久化芯片、精准匹配过滤开关、多源结果卡片与统计栏。
 class SearchScreen extends StatefulWidget {
-  const SearchScreen({super.key});
+  const SearchScreen({this.settingsStore, super.key});
+
+  final SettingsStore? settingsStore;
 
   @override
   State<SearchScreen> createState() => _SearchScreenState();
@@ -24,11 +26,19 @@ class SearchScreen extends StatefulWidget {
 class _SearchScreenState extends State<SearchScreen> {
   final TextEditingController _keyword = TextEditingController();
   BookSearchController? _search;
+  late final SettingsStore _store = widget.settingsStore ?? SettingsStore();
+
+  List<String> _history = const <String>[];
+  bool _precisionMode = false;
+  bool _initialized = false;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _search ??= BookSearchController(AppScope.of(context).api);
+    if (_initialized) return;
+    _initialized = true;
+    _search = BookSearchController(AppScope.of(context).api);
+    unawaited(_loadHistory());
   }
 
   @override
@@ -38,10 +48,44 @@ class _SearchScreenState extends State<SearchScreen> {
     super.dispose();
   }
 
-  void _onSearchPressed() {
+  Future<void> _loadHistory() async {
+    final List<String> saved = await _store.loadSearchHistory();
+    if (!mounted) return;
+    setState(() => _history = saved);
+  }
+
+  Future<void> _recordHistory(String term) async {
+    final String clean = term.trim();
+    if (clean.isEmpty) return;
+    final List<String> next = <String>[
+      clean,
+      for (final String item in _history)
+        if (item != clean) item,
+    ].take(20).toList();
+    setState(() => _history = next);
+    await _store.saveSearchHistory(next);
+  }
+
+  Future<void> _removeHistory(String term) async {
+    final List<String> next =
+        _history.where((String item) => item != term).toList();
+    setState(() => _history = next);
+    await _store.saveSearchHistory(next);
+  }
+
+  Future<void> _clearHistory() async {
+    setState(() => _history = const <String>[]);
+    await _store.saveSearchHistory(const <String>[]);
+  }
+
+  void _runSearch([String? overrideKeyword]) {
+    final String kw = (overrideKeyword ?? _keyword.text).trim();
+    if (overrideKeyword != null) _keyword.text = kw;
+    if (kw.isEmpty) return;
     final BookSearchController? search = _search;
     if (search == null) return;
-    unawaited(search.search(_keyword.text));
+    unawaited(_recordHistory(kw));
+    unawaited(search.search(kw));
   }
 
   void _onLogoutPressed() {
@@ -52,6 +96,7 @@ class _SearchScreenState extends State<SearchScreen> {
   Widget build(BuildContext context) {
     final AuthController auth = AppScope.of(context).auth;
     final BookSearchController search = _search!;
+    final AppColors colors = AppColors.of(context);
     return Scaffold(
       appBar: AppBar(
         title: const Text('搜索'),
@@ -78,28 +123,69 @@ class _SearchScreenState extends State<SearchScreen> {
       body: Column(
         children: <Widget>[
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
             child: TextField(
               controller: _keyword,
               textInputAction: TextInputAction.search,
-              onSubmitted: (String value) => _onSearchPressed(),
+              onSubmitted: (String value) => _runSearch(value),
               decoration: InputDecoration(
                 hintText: '书名或作者',
                 prefixIcon: const Icon(Icons.search),
-                border: const OutlineInputBorder(),
-                suffixIcon: IconButton(
-                  tooltip: '搜索',
-                  onPressed: _onSearchPressed,
-                  icon: const Icon(Icons.arrow_forward),
+                suffixIcon: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    if (_keyword.text.isNotEmpty)
+                      IconButton(
+                        tooltip: '清空',
+                        onPressed: () {
+                          _keyword.clear();
+                          setState(() {});
+                        },
+                        icon: const Icon(Icons.close, size: 18),
+                      ),
+                    IconButton(
+                      tooltip: '搜索',
+                      onPressed: _runSearch,
+                      icon: const Icon(Icons.arrow_forward),
+                    ),
+                  ],
                 ),
               ),
+              onChanged: (_) => setState(() {}),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Row(
+              children: <Widget>[
+                FilterChip(
+                  label: const Text('精准匹配'),
+                  selected: _precisionMode,
+                  visualDensity: VisualDensity.compact,
+                  onSelected: (bool v) => setState(() => _precisionMode = v),
+                ),
+                const SizedBox(width: 8),
+                if (_precisionMode)
+                  Text(
+                    '仅显示书名或作者精确包含关键词的结果',
+                    style: TextStyle(color: colors.summaryText, fontSize: 11),
+                  ),
+              ],
             ),
           ),
           Expanded(
             child: ListenableBuilder(
               listenable: search,
-              builder: (BuildContext context, Widget? child) =>
-                  _SearchBody(search: search),
+              builder: (BuildContext context, Widget? child) => _SearchBody(
+                search: search,
+                keyword: _keyword.text.trim(),
+                precisionMode: _precisionMode,
+                history: _history,
+                onTapHistory: (String term) => _runSearch(term),
+                onDeleteHistory: (String term) =>
+                    unawaited(_removeHistory(term)),
+                onClearHistory: () => unawaited(_clearHistory()),
+              ),
             ),
           ),
         ],
@@ -109,37 +195,103 @@ class _SearchScreenState extends State<SearchScreen> {
 }
 
 class _SearchBody extends StatelessWidget {
-  const _SearchBody({required this.search});
+  const _SearchBody({
+    required this.search,
+    required this.keyword,
+    required this.precisionMode,
+    required this.history,
+    required this.onTapHistory,
+    required this.onDeleteHistory,
+    required this.onClearHistory,
+  });
 
   final BookSearchController search;
+  final String keyword;
+  final bool precisionMode;
+  final List<String> history;
+  final ValueChanged<String> onTapHistory;
+  final ValueChanged<String> onDeleteHistory;
+  final VoidCallback onClearHistory;
 
   @override
   Widget build(BuildContext context) {
+    final AppColors colors = AppColors.of(context);
     if (search.loading) return const _Searching();
     final String? error = search.error;
     if (error != null) return _Message(icon: Icons.error_outline, text: error);
     final SearchPage? page = search.page;
     if (page == null) {
+      if (history.isNotEmpty) {
+        return ListView(
+          padding: const EdgeInsets.all(DesignTokens.spacingLg),
+          children: <Widget>[
+            Row(
+              children: <Widget>[
+                Expanded(
+                  child: Text(
+                    '搜索历史',
+                    style: TextStyle(
+                      color: colors.primaryText,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+                TextButton(
+                  onPressed: onClearHistory,
+                  child: const Text('清空'),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: <Widget>[
+                for (final String term in history)
+                  InputChip(
+                    label: Text(term),
+                    onPressed: () => onTapHistory(term),
+                    onDeleted: () => onDeleteHistory(term),
+                  ),
+              ],
+            ),
+          ],
+        );
+      }
       return const _Message(
         icon: Icons.menu_book_outlined,
         text: '输入书名或作者开始搜索。\n一次搜索会实时扇出到几十个书源，请耐心等几秒。',
       );
     }
-    if (page.items.isEmpty) {
+
+    final String needle = keyword.toLowerCase();
+    final List<SearchBook> items = precisionMode && needle.isNotEmpty
+        ? <SearchBook>[
+            for (final SearchBook b in page.items)
+              if (b.name.toLowerCase().contains(needle) ||
+                  b.author.toLowerCase().contains(needle))
+                b,
+          ]
+        : page.items;
+
+    if (items.isEmpty) {
       return _Message(
         icon: Icons.search_off,
-        text: '没有结果。\n\n${page.stats.explainEmpty()}',
+        text: precisionMode && page.items.isNotEmpty
+            ? '精准匹配过滤后无结果，可关闭「精准匹配」查看全部 ${page.items.length} 条结果。'
+            : '没有结果。\n\n${page.stats.explainEmpty()}',
       );
     }
     return Column(
       children: <Widget>[
         Expanded(
           child: ListView.separated(
-            itemCount: page.items.length,
+            itemCount: items.length,
             separatorBuilder: (BuildContext context, int index) =>
                 const Divider(height: 1),
             itemBuilder: (BuildContext context, int index) =>
-                _BookTile(book: page.items[index]),
+                _BookTile(book: items[index]),
           ),
         ),
         _StatsBar(stats: page.stats),
@@ -195,11 +347,6 @@ class _Message extends StatelessWidget {
   }
 }
 
-/// 结果列表底部那行统计。
-///
-/// 它不是装饰：没有它，「这本书没有」和「这轮试的源全挂了」在界面上
-/// 完全一样，而后者才是常态。用户看到「试了 24 个源、2 个答了」才知道
-/// 该再搜一次，而不是以为客户端坏了。
 class _StatsBar extends StatelessWidget {
   const _StatsBar({required this.stats});
 
@@ -228,35 +375,74 @@ class _BookTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final List<String> meta = <String>[
-      if (book.author.isNotEmpty) book.author,
+    final AppColors colors = AppColors.of(context);
+    final List<String> tags = <String>[
       if (book.kind.isNotEmpty) book.kind,
       if (book.wordCount.isNotEmpty) book.wordCount,
     ];
     return ListTile(
-      leading: BookCover(url: book.coverUrl),
-      title: Text(book.name, maxLines: 1, overflow: TextOverflow.ellipsis),
-      subtitle: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+      leading: ClipRRect(
+        borderRadius: DesignTokens.borderRadiusSm,
+        child: BookCover(
+          url: book.coverUrl,
+          title: book.name,
+          author: book.author,
+          width: 48,
+          height: 68,
+        ),
+      ),
+      title: Row(
         children: <Widget>[
-          if (meta.isNotEmpty)
-            Text(
-              meta.join(' · '),
+          Expanded(
+            child: Text(
+              book.name,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
             ),
+          ),
+          const SizedBox(width: 6),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+            decoration: BoxDecoration(
+              color: colors.accent.withValues(alpha: 0.12),
+              borderRadius: DesignTokens.borderRadiusSm,
+            ),
+            child: Text(
+              '${book.sources.length} 源',
+              style: TextStyle(color: colors.accent, fontSize: 11),
+            ),
+          ),
+        ],
+      ),
+      subtitle: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          const SizedBox(height: 2),
+          Text(
+            <String>[
+              if (book.author.isNotEmpty) book.author,
+              ...tags,
+            ].join(' · '),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(color: colors.secondaryText, fontSize: 12),
+          ),
           if (book.lastChapter.isNotEmpty)
             Text(
               '最新：${book.lastChapter}',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
+              style: TextStyle(color: colors.summaryText, fontSize: 12),
+            ),
+          if (book.intro.isNotEmpty)
+            Text(
+              book.intro.replaceAll('\n', ' '),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(color: colors.summaryText, fontSize: 11),
             ),
         ],
-      ),
-      isThreeLine: meta.isNotEmpty && book.lastChapter.isNotEmpty,
-      trailing: Chip(
-        label: Text('${book.sources.length} 源'),
-        visualDensity: VisualDensity.compact,
       ),
       onTap: () => showBookSheet(context, book),
     );

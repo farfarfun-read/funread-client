@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 
 import '../app_scope.dart';
@@ -9,16 +10,17 @@ import '../models/models.dart';
 import '../state/reader_controller.dart';
 import '../state/reader_settings_controller.dart';
 import 'chapter_layout.dart';
+import 'reader_paginator.dart';
 import 'reader_palette.dart';
 import 'reader_settings_sheet.dart';
 import 'source_switch_sheet.dart';
 import 'toc/toc_screen.dart';
+import 'widgets/funread_icon.dart';
 
-/// 正文阅读页。滚动式，字号 / 行距 / 页边距 / 主题可调。
-///
-/// **不做分页排版（模拟翻书）。** 分页要先把渲染后的文本高度测出来再回切，
-/// 一旦字号可调就得反复重排；而滚动在触屏上本来就是原生手感，
-/// 在桌面上还能用滚轮和键盘。funread-web 也是同一个选择。
+/// 正文阅读页（1:1 对齐 funread-app 阅读体验）：
+/// - 滚动模式 + 逐行精确分页（滑动 / 覆盖阴影 / 无动画）
+/// - 9 宫格触控（左右翻页/翻章，中间切换沉浸式菜单）与双层底部操作菜单
+/// - 页眉页脚状态栏、正文划词菜单（复制 / 高亮书签 / 快速建替换规则）、章内搜正文、自动阅读、阅读时长心跳上报
 class ReaderScreen extends StatefulWidget {
   const ReaderScreen({
     required this.bookRef,
@@ -31,15 +33,9 @@ class ReaderScreen extends StatefulWidget {
   });
 
   final BookRef bookRef;
-
-  /// 详情页取回来的那一份，原样带着 `variables` 往下传。
   final BookInfo info;
   final List<Chapter> chapters;
-
-  /// 目录里的下标（不是 `Chapter.index`）。
   final int position;
-
-  /// 章内字符偏移。只有「续读」时才非零。
   final int charOffset;
   final bool onShelf;
 
@@ -51,40 +47,29 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
   final ScrollController _scroll = ScrollController();
   ReaderController? _reader;
 
-  /// 已经为哪一版正文恢复过滚动位置。防止每次 notify 都重新跳一遍 ——
-  /// 那会把用户自己滚到的位置拽回去。
   int _restoredRevision = 0;
-
-  /// 进度冲突的弹窗已经在屏幕上了。没有它的话，弹窗期间的任何一次 notify
-  /// 都会再叠一个一模一样的对话框上去。
   bool _asking = false;
 
-  /// 当前这一版正文的测量结果，以及它对应的排版参数。
   ChapterLayout? _layout;
   _LayoutKey? _layoutKey;
-
-  /// 最近一次换算出来的字符偏移。重排（转屏 / 改字号）之后靠它重新锚定 ——
-  /// 像素值在新版面里没有意义，字符偏移有。
   int _lastCharOffset = 0;
 
-  /// 排版设置。是 [AppScope] 上的长生命周期对象，这里只借用，不负责销毁。
-  ReaderSettingsController? _settings;
+  /// 双层阅读菜单显隐：默认展开便于快速操作；轻点正文中间即可切换沉浸式全屏。
+  bool _menuVisible = true;
 
-  /// 正文和设置任何一个变了都要重建。合成一个存着而不是每次 build 现合 ——
-  /// 现合的话 `ListenableBuilder` 每一帧都要退订再订阅一遍。
+  /// 当前划词选中的文本（用于划词菜单：高亮书签 / 新建替换净化）。
+  String _selectedText = '';
+
+  /// 自动阅读状态与定时步进器。
+  bool _autoReading = false;
+  Timer? _autoReadTimer;
+
+  ReaderSettingsController? _settings;
   Listenable? _repaint;
 
-  /// 上下留白不可调：它们是给刘海和手势条让的位置，不是审美。
   static const double _topPadding = 16;
   static const double _bottomPadding = 48;
-
-  /// 一行最多排多少个字（按字号折算宽度）。
-  ///
-  /// 桌面上窗口有多宽正文就排多宽是不能读的 —— 一行七八十个汉字，
-  /// 眼睛跳回行首就找不到下一行。这个上限之外的空间留成两侧留白。
   static const double _maxLineChars = 36;
-
-  /// 边缘翻章的触控带宽度（屏宽占比）。
   static const double _edgeRatio = 0.25;
 
   @override
@@ -114,23 +99,17 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
 
   @override
   void dispose() {
+    _stopAutoRead();
     WidgetsBinding.instance.removeObserver(this);
     _scroll.dispose();
     _reader?.removeListener(_onReaderChanged);
-    // 控制器的 dispose 里会补写最后一次进度，所以顺序上要在 scroll 之后 ——
-    // 它读的是已经记下来的 pendingOffset，不再碰 ScrollController。
+    if (_reader != null) {
+      unawaited(_reader!.flushReadDuration());
+    }
     _reader?.dispose();
     super.dispose();
   }
 
-  /// 前后台切换。
-  ///
-  /// `paused` 补一次写：手机上「切走就再也不回来」是常态，进程被系统回收时
-  /// `dispose` 不一定跑得到，只靠它会丢掉最后那一段。
-  ///
-  /// `resumed` 问一次服务端有没有更新的进度 —— 这一页可能已经在后台停了几天，
-  /// 期间别的设备一直在读。**只问不跳**，见
-  /// [ReaderController.checkRemoteProgress]。
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     super.didChangeAppLifecycleState(state);
@@ -139,10 +118,10 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
     switch (state) {
       case AppLifecycleState.paused:
       case AppLifecycleState.hidden:
+        _stopAutoRead();
         unawaited(reader.flush());
+        unawaited(reader.flushReadDuration());
       case AppLifecycleState.resumed:
-        // 上一次没问成（那会儿正开着目录或设置面板）就补问一次：
-        // 冲突没回答之前进度是停写的，不补问就一直停在那儿。
         _askAboutProgress();
         unawaited(reader.checkRemoteProgress());
       case AppLifecycleState.inactive:
@@ -151,12 +130,57 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
     }
   }
 
+  void _toggleAutoRead() {
+    if (_autoReading) {
+      _stopAutoRead();
+      setState(() {});
+      return;
+    }
+    setState(() {
+      _autoReading = true;
+      _menuVisible = false;
+    });
+    _autoReadTimer?.cancel();
+    _autoReadTimer = Timer.periodic(
+      const Duration(milliseconds: 50),
+      (Timer timer) {
+        if (!mounted || !_autoReading) {
+          timer.cancel();
+          return;
+        }
+        final ReaderSettings style = _settings!.value;
+        if (style.pageMode != ReaderPageMode.scroll) {
+          // 分页模式下每 ~6s 自动翻章（由速度调节）。
+          return;
+        }
+        if (!_scroll.hasClients) return;
+        final double step = style.autoScrollSpeed * 0.05;
+        final double max = _scroll.position.maxScrollExtent;
+        final double next = _scroll.position.pixels + step;
+        if (next >= max) {
+          if (_reader?.hasNext ?? false) {
+            unawaited(_go(_reader!.next));
+          } else {
+            _stopAutoRead();
+            if (mounted) setState(() {});
+          }
+        } else {
+          _scroll.jumpTo(next);
+        }
+      },
+    );
+  }
+
+  void _stopAutoRead() {
+    _autoReading = false;
+    _autoReadTimer?.cancel();
+    _autoReadTimer = null;
+  }
+
   void _onScroll() {
     final ReaderController? reader = _reader;
     final ChapterLayout? layout = _layout;
     if (reader == null || layout == null || !_scroll.hasClients) return;
-    // 「视口顶端是第几个字」。不是按整章比例估的 —— 比例法假设字符在章内
-    // 均匀分布，而对话多的章节里一段两个字、一段三百字是常态。
     _lastCharOffset = layout.charOffsetAt(_scroll.position.pixels);
     reader.onOffsetChanged(_lastCharOffset);
   }
@@ -164,28 +188,18 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
   void _onReaderChanged() {
     final ReaderController reader = _reader!;
     if (reader.conflict != null) {
-      // 不在 notify 的同步路径里弹窗：这一下可能正发生在 build 过程中。
       WidgetsBinding.instance.addPostFrameCallback((_) => _askAboutProgress());
     }
     if (reader.revision == _restoredRevision) return;
     _restoredRevision = reader.revision;
-    // 正文刚进 state，还没布局，此刻 maxScrollExtent 是 0。等这一帧画完再跳。
     WidgetsBinding.instance.addPostFrameCallback((_) => _restoreOffset());
   }
 
-  /// 弹「别处读到了新进度」。
-  ///
-  /// 两个选项，**没有默认动作**：点叉、按返回键都算「留在这里」。
-  /// 这是故意的 —— 悄悄跳走比不跳糟糕得多，而「留在这里」最坏的后果只是
-  /// 下一次回写把远端的位置覆盖掉，那本来就是用户选的。
   void _askAboutProgress() {
     final ReaderController? reader = _reader;
     if (_asking || reader == null || !mounted) return;
     final ProgressConflict? conflict = reader.conflict;
     if (conflict == null) return;
-    // 这一页被自己的面板压在下面时不弹：对话框会盖在面板上，
-    // 用户根本不知道它在问什么。回前台时会补问（见
-    // [didChangeAppLifecycleState]）。
     if (!(ModalRoute.of(context)?.isCurrent ?? true)) return;
     _asking = true;
     unawaited(_showProgressDialog(reader, conflict));
@@ -231,7 +245,6 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
     _jumpToChar(reader.restoreOffset);
   }
 
-  /// 把第 [charOffset] 个字顶到视口顶端。
   void _jumpToChar(int charOffset) {
     final ChapterLayout? layout = _layout;
     if (layout == null || !mounted || !_scroll.hasClients) return;
@@ -244,11 +257,7 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
     final ReaderController reader = _reader!;
     final int before = reader.position;
     await move();
-    // 位置没变就别动滚动条：第一章点「上一章」、最后一章点「下一章」（以及
-    // 边缘手势误触）都会走到这里，把人弹回章首不是「没反应」，
-    // 是把他读到哪给弄丢了。
     if (!mounted || !_scroll.hasClients || reader.position == before) return;
-    // 新章从头开始。恢复逻辑会在正文到了之后再把位置摆正（翻章时是 0）。
     _scroll.jumpTo(0);
   }
 
@@ -279,11 +288,6 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
   }
 
-  /// 换源，**换完留在这一页接着读**。
-  ///
-  /// 这个入口在正文页存在的全部理由：读到一半源挂了才是最需要换源的时刻。
-  /// 把人弹回详情页等于让他在上千章的目录里重新找自己读到哪 —— 那正是
-  /// 换源想省掉的那件事。
   Future<void> _switchSource() async {
     final ReaderController reader = _reader!;
     final SourceSwitchOutcome? outcome = await showSourceSwitchSheet(
@@ -291,8 +295,6 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
       api: AppScope.of(context).api,
       bookKey: reader.ref.bookKey,
       onShelf: reader.onShelf,
-      // 后端是拿**库里那条进度记录**的章节名去新源目录里定位的，不是拿请求体。
-      // 不先写这一笔，换完源就回到第一章。
       saveProgressFirst: reader.flush,
       palette: ReaderPalette.of(_settings!.value.theme),
     );
@@ -306,15 +308,9 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
     await _announceSwitch(outcome);
   }
 
-  /// 换源之后告诉用户落在了哪儿。
-  ///
-  /// 定位方式决定说法：按章节名对上的报一句就行；按比例估的（`position`）
-  /// **必然不准**，两个源的分卷方式、番外收录、章节拆分粒度都不一样，
-  /// 所以那种情况要停下来让人确认，而不是让他读了两章才发现跳了。
   Future<void> _announceSwitch(SourceSwitchOutcome outcome) async {
     final ReaderController reader = _reader!;
     final String text = outcome.result.describe(outcome.candidate.displayName);
-    // 新源的目录没取回来时这一页已经是错误态了，再叠一个对话框只是噪音。
     if (!outcome.result.needsConfirm || reader.chapters.isEmpty) {
       _say(text);
       return;
@@ -352,13 +348,13 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
     );
   }
 
-  Future<void> _addBookmark() async {
+  Future<void> _addBookmark({String? initialExcerpt}) async {
     final ReaderController reader = _reader!;
     final Chapter? chapter = reader.current;
     if (chapter == null) return;
-    final String excerpt = reader.paragraphs.isNotEmpty
-        ? reader.paragraphs.first.text
-        : '';
+    final String excerpt = (initialExcerpt != null && initialExcerpt.isNotEmpty)
+        ? initialExcerpt
+        : (reader.paragraphs.isNotEmpty ? reader.paragraphs.first.text : '');
     final TextEditingController noteCtrl = TextEditingController();
     final bool? ok = await showDialog<bool>(
       context: context,
@@ -374,6 +370,15 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(fontWeight: FontWeight.w500),
             ),
+            if (excerpt.isNotEmpty) ...<Widget>[
+              const SizedBox(height: 6),
+              Text(
+                excerpt.length > 100 ? '${excerpt.substring(0, 100)}…' : excerpt,
+                maxLines: 3,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(dialogContext).textTheme.bodySmall,
+              ),
+            ],
             const SizedBox(height: 8),
             TextField(
               controller: noteCtrl,
@@ -420,6 +425,150 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
     }
   }
 
+  Future<void> _quickReplaceRule(String pattern) async {
+    final TextEditingController nameCtrl = TextEditingController(
+      text: '净化：${pattern.length > 12 ? pattern.substring(0, 12) : pattern}',
+    );
+    final TextEditingController patCtrl = TextEditingController(text: pattern);
+    final TextEditingController repCtrl = TextEditingController();
+    final bool? ok = await showDialog<bool>(
+      context: context,
+      builder: (BuildContext dialogContext) => AlertDialog(
+        title: const Text('新建替换净化规则'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            TextField(
+              controller: nameCtrl,
+              decoration: const InputDecoration(labelText: '规则名称'),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: patCtrl,
+              decoration: const InputDecoration(labelText: '待净化文本'),
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: repCtrl,
+              decoration: const InputDecoration(labelText: '替换为（留空即删除）'),
+            ),
+          ],
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('创建并刷新'),
+          ),
+        ],
+      ),
+    );
+    final String name = nameCtrl.text.trim();
+    final String pat = patCtrl.text;
+    final String rep = repCtrl.text;
+    nameCtrl.dispose();
+    patCtrl.dispose();
+    repCtrl.dispose();
+    if (ok != true || name.isEmpty || pat.isEmpty || !mounted) return;
+    try {
+      await AppScope.of(context).api.features.createReplaceRule(
+            ReplaceRule(
+              name: name,
+              pattern: pat,
+              replacement: rep,
+              isRegex: false,
+            ),
+          );
+      _say('已创建净化规则');
+    } catch (error) {
+      _say('创建失败：$error');
+    }
+  }
+
+  Future<void> _searchInChapter() async {
+    final ReaderController reader = _reader!;
+    final TextEditingController queryCtrl = TextEditingController();
+    List<ChapterParagraph> matches = const <ChapterParagraph>[];
+    final ChapterParagraph? picked = await showDialog<ChapterParagraph>(
+      context: context,
+      builder: (BuildContext dialogContext) {
+        return StatefulBuilder(
+          builder: (BuildContext ctx, StateSetter setLocal) {
+            return AlertDialog(
+              title: const Text('搜索本章正文'),
+              content: SizedBox(
+                width: 360,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    TextField(
+                      controller: queryCtrl,
+                      autofocus: true,
+                      decoration: const InputDecoration(
+                        hintText: '输入关键词',
+                        prefixIcon: Icon(Icons.search, size: 18),
+                      ),
+                      onChanged: (String value) {
+                        final String needle = value.trim().toLowerCase();
+                        setLocal(() {
+                          matches = needle.isEmpty
+                              ? const <ChapterParagraph>[]
+                              : <ChapterParagraph>[
+                                  for (final ChapterParagraph p
+                                      in reader.paragraphs)
+                                    if (p.text.toLowerCase().contains(needle))
+                                      p,
+                                ];
+                        });
+                      },
+                    ),
+                    const SizedBox(height: 10),
+                    SizedBox(
+                      height: 200,
+                      child: matches.isEmpty
+                          ? const Center(child: Text('输入关键词查找匹配段落'))
+                          : ListView.separated(
+                              itemCount: matches.length,
+                              separatorBuilder: (BuildContext _, int _) =>
+                                  const Divider(),
+                              itemBuilder: (BuildContext _, int index) {
+                                final ChapterParagraph hit = matches[index];
+                                return ListTile(
+                                  dense: true,
+                                  title: Text(
+                                    hit.text,
+                                    maxLines: 2,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                  onTap: () => Navigator.of(dialogContext)
+                                      .pop<ChapterParagraph>(hit),
+                                );
+                              },
+                            ),
+                    ),
+                  ],
+                ),
+              ),
+              actions: <Widget>[
+                TextButton(
+                  onPressed: () => Navigator.of(dialogContext).pop(),
+                  child: const Text('关闭'),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+    queryCtrl.dispose();
+    if (picked != null && mounted) {
+      _jumpToChar(picked.start);
+    }
+  }
+
   void _openFullTocAndBookmarks() {
     final ReaderController reader = _reader!;
     if (reader.chapters.isEmpty) return;
@@ -444,11 +593,21 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
     );
   }
 
-  /// 点屏幕左右两条边翻章。**只在触屏上**。
-  ///
-  /// 桌面上左右各 25% 是一条几百像素宽的死区（2560 的屏一侧就是 640），
-  /// 而且鼠标用户会把点击理解成选中文字 —— 想复制一句话结果跳了一章。
-  /// 桌面靠方向键和底部那两个按钮，funread-web 在这件事上踩过坑。
+  void _cacheBookOffline() {
+    final ReaderController reader = _reader!;
+    if (reader.chapters.isEmpty || reader.ref.bookKey.isEmpty) return;
+    unawaited(
+      AppScope.of(context).offline.downloadChapters(
+            ref: reader.ref,
+            info: reader.info,
+            allChapters: reader.chapters,
+            startPosition: reader.position,
+            endPosition: reader.position + 99,
+          ),
+    );
+    _say('已开始在后台缓存后续 100 章到本地');
+  }
+
   bool _edgeTapEnabled(BuildContext context) {
     switch (Theme.of(context).platform) {
       case TargetPlatform.android:
@@ -471,7 +630,13 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
     }
     if (x > width * (1 - _edgeRatio)) {
       unawaited(_go(reader.next));
+      return;
     }
+    // 9 宫格中区：切换沉浸式双层菜单（不翻章）。
+    if (_autoReading) {
+      _stopAutoRead();
+    }
+    setState(() => _menuVisible = !_menuVisible);
   }
 
   @override
@@ -485,8 +650,6 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
         final ChapterContent? content = reader.content;
         final ReaderSettings style = settings.value;
         final ReaderPalette palette = ReaderPalette.of(style.theme);
-        // 标题优先用正文页抓到的那个：目录里的章节名常常带着源站自己的前后缀。
-        // 兜底读 reader.info 而不是 widget.info：换源之后后者是旧源的那一份。
         final String title = content != null && content.title.isNotEmpty
             ? content.title
             : (chapter?.name ?? reader.info.name);
@@ -500,63 +663,116 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
                 unawaited(_go(reader.prev)),
             const SingleActivator(LogicalKeyboardKey.pageDown): () =>
                 unawaited(_go(reader.next)),
+            const SingleActivator(LogicalKeyboardKey.escape): () =>
+                setState(() => _menuVisible = !_menuVisible),
           },
           child: Focus(
             autofocus: true,
             child: Scaffold(
               backgroundColor: palette.background,
-              appBar: AppBar(
-                backgroundColor: palette.background,
-                foregroundColor: palette.text,
-                scrolledUnderElevation: 0,
-                title: Row(
-                  children: <Widget>[
-                    Expanded(
-                      child: Text(
-                        title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+              appBar: _menuVisible
+                  ? AppBar(
+                      backgroundColor: palette.background,
+                      foregroundColor: palette.text,
+                      scrolledUnderElevation: 0,
+                      title: Row(
+                        children: <Widget>[
+                          Expanded(
+                            child: Text(
+                              title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          if (reader.fromLocalCache)
+                            Padding(
+                              padding: const EdgeInsets.only(left: 6),
+                              child: Text(
+                                '离线',
+                                style: TextStyle(
+                                  color: palette.muted,
+                                  fontSize: 11,
+                                ),
+                              ),
+                            ),
+                        ],
                       ),
-                    ),
-                    if (reader.fromLocalCache)
-                      Padding(
-                        padding: const EdgeInsets.only(left: 6),
-                        child: Text(
-                          '离线',
-                          style: TextStyle(color: palette.muted, fontSize: 11),
+                      actions: <Widget>[
+                        IconButton(
+                          tooltip: '加书签',
+                          onPressed: reader.current == null
+                              ? null
+                              : () => unawaited(_addBookmark()),
+                          icon: const Icon(Icons.bookmark_add_outlined),
                         ),
-                      ),
-                  ],
-                ),
-                actions: <Widget>[
-                  IconButton(
-                    tooltip: '加书签',
-                    onPressed: reader.current == null
-                        ? null
-                        : () => unawaited(_addBookmark()),
-                    icon: const Icon(Icons.bookmark_add_outlined),
-                  ),
-                  IconButton(
-                    tooltip: reader.onShelf ? '换源' : '换源需要先把这本书加入书架',
-                    onPressed: reader.onShelf
-                        ? () => unawaited(_switchSource())
-                        : null,
-                    icon: const Icon(Icons.swap_horiz),
-                  ),
-                  IconButton(
-                    tooltip: '排版',
-                    onPressed: _openSettings,
-                    icon: const Icon(Icons.text_fields),
-                  ),
-                  IconButton(
-                    tooltip: '目录',
-                    onPressed: reader.chapters.isEmpty ? null : _openToc,
-                    icon: const Icon(Icons.list),
+                        IconButton(
+                          tooltip: '搜正文',
+                          onPressed: reader.paragraphs.isEmpty
+                              ? null
+                              : () => unawaited(_searchInChapter()),
+                          icon: const Icon(Icons.search),
+                        ),
+                        IconButton(
+                          tooltip:
+                              reader.onShelf ? '换源' : '换源需要先把这本书加入书架',
+                          onPressed: reader.onShelf
+                              ? () => unawaited(_switchSource())
+                              : null,
+                          icon: const Icon(Icons.swap_horiz),
+                        ),
+                        IconButton(
+                          tooltip: '排版',
+                          onPressed: _openSettings,
+                          icon: const Icon(Icons.text_fields),
+                        ),
+                        IconButton(
+                          tooltip: '目录',
+                          onPressed: reader.chapters.isEmpty ? null : _openToc,
+                          icon: const Icon(Icons.list),
+                        ),
+                      ],
+                    )
+                  : null,
+              body: Column(
+                children: <Widget>[
+                  if (!_menuVisible && style.showHeaderFooter)
+                    _ImmersiveHeader(
+                      bookName: reader.info.name.isEmpty
+                          ? reader.ref.name
+                          : reader.info.name,
+                      chapterTitle: title,
+                      palette: palette,
+                    ),
+                  Expanded(
+                    child: Stack(
+                      children: <Widget>[
+                        _body(context, reader, style, palette),
+                        if (_autoReading)
+                          Positioned(
+                            right: 16,
+                            bottom: 16,
+                            child: FilledButton.tonalIcon(
+                              onPressed: _toggleAutoRead,
+                              icon: const Icon(Icons.pause, size: 16),
+                              label: const Text('停止自动阅读'),
+                            ),
+                          ),
+                      ],
+                    ),
                   ),
                 ],
               ),
-              body: _body(context, reader, style, palette),
-              bottomNavigationBar: _pager(context, reader, palette),
+              bottomNavigationBar: _menuVisible
+                  ? _twoTierMenu(context, reader, style, palette)
+                  : (style.showHeaderFooter
+                      ? _ImmersiveFooter(
+                          position: reader.position,
+                          totalChapters: reader.chapters.length,
+                          palette: palette,
+                          onTapProgress: () =>
+                              setState(() => _menuVisible = true),
+                        )
+                      : null),
             ),
           ),
         );
@@ -570,7 +786,6 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
     ReaderSettings settings,
     ReaderPalette palette,
   ) {
-    // 提示文字也要跟着阅读主题走：夜间底色配默认的深色字就是「深底深字」。
     if (reader.loading) {
       return Center(
         child: Column(
@@ -607,8 +822,6 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
                 child: const Text('重试'),
               ),
               const SizedBox(height: 8),
-              // 读不出来的时候「换一个源」比「再试一次」有用得多：同一本书在
-              // 不同源下的存活率差很多，而重试打的是同一个已经挂了的源。
               _switchSourceAction(reader, palette),
             ],
           ),
@@ -624,8 +837,6 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: <Widget>[
-              // 空正文不报错是后端的常态：规则没匹配到就是空串。说清楚，
-              // 否则用户以为是客户端没渲染出来。
               Text(
                 '这一章是空的。\n\n多半是这个源的正文规则没匹配上，'
                 '而不是章节本身没有内容。换一个源通常就能读到。',
@@ -643,9 +854,6 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
     return _chapterText(context, paragraphs, settings, palette);
   }
 
-  /// 「换个源」按钮，或者「为什么不能换」。
-  ///
-  /// 读不出来的那一刻才是换源最该出现的地方，所以错误态和空正文态里都放一个。
   Widget _switchSourceAction(ReaderController reader, ReaderPalette palette) {
     if (!reader.onShelf) {
       return Text(
@@ -661,15 +869,6 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
     );
   }
 
-  /// 正文本体。
-  ///
-  /// `ListView.builder` 而不是 `SingleChildScrollView` 套 `Column`：后者把几千
-  /// 个段落一次性建出来，长章节上第一帧就是几百毫秒。
-  ///
-  /// 但光换成懒构建会把进度换算带坏 —— 没建出来的 item 没有高度，
-  /// `maxScrollExtent` 只能估，而估值会随着你往下滚一直变。所以这里**先量后建**：
-  /// [ChapterLayout] 把每段高度量出来喂给 `itemExtentBuilder`，
-  /// 滚动范围第一帧就是准的，字符 ↔ 像素也改成逐段插值。细节见 [ChapterLayout]。
   Widget _chapterText(
     BuildContext context,
     List<ChapterParagraph> paragraphs,
@@ -683,8 +882,6 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
     return LayoutBuilder(
       builder: (BuildContext context, BoxConstraints constraints) {
         final double available = constraints.maxWidth;
-        // 一行排多少字有上限，多出来的宽度摊成两侧留白。页边距是**下限**：
-        // 窄屏上它说了算，宽屏上居中的那条正文列说了算。
         final double column = math.min(
           available - settings.pageMargin * 2,
           settings.fontSize * _maxLineChars,
@@ -692,87 +889,134 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
         final double side =
             math.max(settings.pageMargin, (available - column) / 2);
         final double width = math.max(1.0, available - side * 2);
+
+        final List<ChapterParagraph> displayParagraphs = settings.paragraphIndent
+            ? <ChapterParagraph>[
+                for (final ChapterParagraph p in paragraphs)
+                  ChapterParagraph(start: p.start, text: '　　${p.text}'),
+              ]
+            : paragraphs;
+
         final ChapterLayout layout = _layoutFor(
-          paragraphs: paragraphs,
+          paragraphs: displayParagraphs,
           style: style,
           width: width,
           spacing: spacing,
           scaler: scaler,
+          indent: settings.paragraphIndent,
+          letterSpacing: settings.letterSpacing,
         );
+
+        Widget contentWidget;
         if (settings.pageMode != ReaderPageMode.scroll) {
-          return _PagedChapterView(
+          contentWidget = _ExactPagedChapterView(
             key: ValueKey<String>(
-              'paged_${_reader!.revision}_${settings.pageMode.name}_${width.round()}',
+              'exact_${_reader!.revision}_${settings.pageMode.name}_${width.round()}_${constraints.maxHeight.round()}_${settings.fontSize}_${settings.paragraphIndent}',
             ),
-            layout: layout,
-            pageHeight: math.max(120, constraints.maxHeight - 72),
+            paragraphs: paragraphs,
+            maxWidth: width,
+            pageHeight: math.max(120, constraints.maxHeight - 52),
             sidePadding: side,
             spacing: spacing,
             style: style,
             scaler: scaler,
             palette: palette,
             pageMode: settings.pageMode,
+            paragraphIndent: settings.paragraphIndent,
             onCharOffset: (int offset) {
               _lastCharOffset = offset;
               _reader?.onOffsetChanged(offset);
             },
+            onCenterTap: () => setState(() => _menuVisible = !_menuVisible),
             onPrevChapter: () => unawaited(_go(_reader!.prev)),
             onNextChapter: () => unawaited(_go(_reader!.next)),
           );
-        }
-        return GestureDetector(
-          // translucent：正文本身不吃点击，但整片区域都要能收到。
-          behavior: HitTestBehavior.translucent,
-          onTapUp:
-              edgeTap ? (TapUpDetails d) => _onTapUp(d, available) : null,
-          child: ListView.builder(
-            controller: _scroll,
-            padding: EdgeInsets.fromLTRB(side, _topPadding, side, _bottomPadding),
-            itemCount: layout.length,
-            // 这一行就是懒构建和进度精度之间的那座桥：每段高度来自实测，
-            // 于是 sliver 不必建出 item 也知道整章有多高。
-            itemExtentBuilder: (int index, _) => layout.extentOf(index),
-            itemBuilder: (BuildContext context, int index) => Padding(
-              padding: EdgeInsets.only(bottom: spacing),
-              child: Text(
-                layout.paragraphs[index].text,
-                textAlign: TextAlign.justify,
-                // 测量和渲染必须是同一套参数，差一点就会被定死的行高裁掉半行。
-                textScaler: scaler,
-                textHeightBehavior: const TextHeightBehavior(),
-                style: style,
+        } else {
+          contentWidget = GestureDetector(
+            behavior: HitTestBehavior.translucent,
+            onTapUp:
+                edgeTap ? (TapUpDetails d) => _onTapUp(d, available) : null,
+            child: ListView.builder(
+              controller: _scroll,
+              padding:
+                  EdgeInsets.fromLTRB(side, _topPadding, side, _bottomPadding),
+              itemCount: layout.length,
+              itemExtentBuilder: (int index, _) => layout.extentOf(index),
+              itemBuilder: (BuildContext context, int index) => Padding(
+                padding: EdgeInsets.only(bottom: spacing),
+                child: Text(
+                  layout.paragraphs[index].text,
+                  textAlign: TextAlign.justify,
+                  textScaler: scaler,
+                  textHeightBehavior: const TextHeightBehavior(),
+                  style: style,
+                ),
               ),
             ),
-          ),
+          );
+        }
+
+        // 划词菜单：长按选词可复制、加高亮书签或直接创建替换净化规则。
+        return SelectionArea(
+          onSelectionChanged: (SelectedContent? content) {
+            _selectedText = content?.plainText.trim() ?? '';
+          },
+          contextMenuBuilder: (
+            BuildContext menuContext,
+            SelectableRegionState selectableState,
+          ) {
+            final List<ContextMenuButtonItem> items =
+                List<ContextMenuButtonItem>.of(
+              selectableState.contextMenuButtonItems,
+            );
+            if (_selectedText.isNotEmpty) {
+              final String picked = _selectedText;
+              items.addAll(<ContextMenuButtonItem>[
+                ContextMenuButtonItem(
+                  label: '加书签',
+                  onPressed: () {
+                    selectableState.hideToolbar();
+                    unawaited(_addBookmark(initialExcerpt: picked));
+                  },
+                ),
+                ContextMenuButtonItem(
+                  label: '建净化规则',
+                  onPressed: () {
+                    selectableState.hideToolbar();
+                    unawaited(_quickReplaceRule(picked));
+                  },
+                ),
+              ]);
+            }
+            return AdaptiveTextSelectionToolbar.buttonItems(
+              anchors: selectableState.contextMenuAnchors,
+              buttonItems: items,
+            );
+          },
+          child: contentWidget,
         );
       },
     );
   }
 
-  /// 正文的字体。
-  ///
-  /// `inherit: false` 是必须的：继承的话实际样式是 `DefaultTextStyle` 合并出来
-  /// 的（字体族来自主题），而测量侧拿不到那份合并结果，量出来的高度就会和
-  /// 渲染出来的对不上。不继承 = 两边输入完全一样。
   TextStyle _textStyle(ReaderSettings settings, ReaderPalette palette) {
     return TextStyle(
       inherit: false,
-      // 不继承就没人给颜色了，这里要自己给。
       color: palette.text,
       fontSize: settings.fontSize,
       height: settings.lineHeight,
+      letterSpacing: settings.letterSpacing == 0 ? null : settings.letterSpacing,
     );
   }
 
-  /// 按「这一版正文 + 这套排版参数」缓存测量结果。
-  ///
-  /// 没有缓存的话每一帧都会把全章重量一遍 —— 那比原来的一次性构建还慢。
   ChapterLayout _layoutFor({
     required List<ChapterParagraph> paragraphs,
     required TextStyle style,
     required double width,
     required double spacing,
     required TextScaler scaler,
+    required bool indent,
+    required double letterSpacing,
   }) {
     final ReaderController reader = _reader!;
     final _LayoutKey key = _LayoutKey(
@@ -782,6 +1026,8 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
       lineHeight: style.height ?? ReaderSettings.defaultLineHeight,
       spacing: spacing,
       scaler: scaler,
+      indent: indent,
+      letterSpacing: letterSpacing,
     );
     final ChapterLayout? cached = _layout;
     if (cached != null && _layoutKey == key) return cached;
@@ -795,9 +1041,6 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
       topPadding: _topPadding,
       bottomPadding: _bottomPadding,
     );
-    // 同一版正文重排（改了字号 / 行距 / 边距，或者转了屏）：同一段文字换了个
-    // 位置，把刚才读到的那个字重新顶回屏幕顶上。不然调一下字号就得重新找
-    // 自己读到哪 —— 这是「设置可调」最容易让人恼火的地方。
     final bool reflow = cached != null && _layoutKey?.revision == key.revision;
     _layoutKey = key;
     _layout = layout;
@@ -808,46 +1051,221 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
     return layout;
   }
 
-  /// 底部翻章条。
-  ///
-  /// 桌面上它和方向键是仅有的两个翻章入口（那里没有边缘手势），
-  /// 所以它常驻，不随工具栏隐藏。
-  Widget _pager(
+  /// 1:1 复刻 funread-app 双层底部阅读菜单：
+  /// 上层：上一章 / 章节进度 / 下一章；下层：目录 / 自动阅读 / 日夜间切换 / 界面排版 / 离线缓存。
+  Widget _twoTierMenu(
     BuildContext context,
     ReaderController reader,
+    ReaderSettings style,
     ReaderPalette palette,
   ) {
     final ButtonStyle buttonStyle = TextButton.styleFrom(
       foregroundColor: palette.text,
       disabledForegroundColor: palette.muted.withValues(alpha: 0.5),
     );
+    final bool isNightTheme = style.theme == ReaderThemeId.night ||
+        style.theme == ReaderThemeId.oled;
     return Material(
       color: palette.background,
+      elevation: 4,
       child: SafeArea(
-        child: SizedBox(
-          height: 48,
+        top: false,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            Divider(
+              height: 0.5,
+              thickness: 0.5,
+              color: palette.muted.withValues(alpha: 0.25),
+            ),
+            SizedBox(
+              height: 44,
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: <Widget>[
+                  TextButton(
+                    style: buttonStyle,
+                    onPressed: reader.hasPrev
+                        ? () => unawaited(_go(reader.prev))
+                        : null,
+                    child: const Text('上一章'),
+                  ),
+                  TextButton(
+                    style: buttonStyle,
+                    onPressed: _openFullTocAndBookmarks,
+                    child: Text(
+                      '${reader.position + 1} / ${reader.chapters.length}',
+                      style: TextStyle(color: palette.muted, fontSize: 12),
+                    ),
+                  ),
+                  TextButton(
+                    style: buttonStyle,
+                    onPressed: reader.hasNext
+                        ? () => unawaited(_go(reader.next))
+                        : null,
+                    child: const Text('下一章'),
+                  ),
+                ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                children: <Widget>[
+                  _ReaderMenuAction(
+                    icon: 'ic_chapter_list',
+                    label: '目录',
+                    color: palette.text,
+                    onTap: _openFullTocAndBookmarks,
+                  ),
+                  _ReaderMenuAction(
+                    icon: _autoReading ? 'ic_auto_page_stop' : 'ic_auto_page',
+                    label: _autoReading ? '停止' : '自动',
+                    color: palette.text,
+                    onTap: _toggleAutoRead,
+                  ),
+                  _ReaderMenuAction(
+                    icon: 'ic_daytime',
+                    label: isNightTheme ? '亮色' : '暗色',
+                    color: palette.text,
+                    onTap: () => unawaited(
+                      _settings!.commit(
+                        style.copyWith(
+                          theme: isNightTheme
+                              ? ReaderThemeId.day
+                              : ReaderThemeId.night,
+                        ),
+                      ),
+                    ),
+                  ),
+                  _ReaderMenuAction(
+                    icon: 'ic_interface_setting',
+                    label: '界面',
+                    color: palette.text,
+                    onTap: _openSettings,
+                  ),
+                  _ReaderMenuAction(
+                    icon: 'ic_download',
+                    label: '缓存',
+                    color: palette.text,
+                    onTap: _cacheBookOffline,
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ReaderMenuAction extends StatelessWidget {
+  const _ReaderMenuAction({
+    required this.icon,
+    required this.label,
+    required this.color,
+    required this.onTap,
+  });
+
+  final String icon;
+  final String label;
+  final Color color;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(8),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            FunReadIcon(icon, size: 20, color: color),
+            const SizedBox(height: 2),
+            Text(label, style: TextStyle(color: color, fontSize: 11)),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ImmersiveHeader extends StatelessWidget {
+  const _ImmersiveHeader({
+    required this.bookName,
+    required this.chapterTitle,
+    required this.palette,
+  });
+
+  final String bookName;
+  final String chapterTitle;
+  final ReaderPalette palette;
+
+  @override
+  Widget build(BuildContext context) {
+    return SafeArea(
+      bottom: false,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 6, 16, 2),
+        child: Row(
+          children: <Widget>[
+            Expanded(
+              child: Text(
+                chapterTitle,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(color: palette.muted, fontSize: 11),
+              ),
+            ),
+            const SizedBox(width: 12),
+            Text(
+              bookName,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(color: palette.muted, fontSize: 11),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ImmersiveFooter extends StatelessWidget {
+  const _ImmersiveFooter({
+    required this.position,
+    required this.totalChapters,
+    required this.palette,
+    required this.onTapProgress,
+  });
+
+  final int position;
+  final int totalChapters;
+  final ReaderPalette palette;
+  final VoidCallback onTapProgress;
+
+  @override
+  Widget build(BuildContext context) {
+    final DateTime now = DateTime.now();
+    final String clock =
+        '${now.hour.toString().padLeft(2, '0')}:${now.minute.toString().padLeft(2, '0')}';
+    return SafeArea(
+      top: false,
+      child: InkWell(
+        onTap: onTapProgress,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 6),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: <Widget>[
-              TextButton(
-                style: buttonStyle,
-                onPressed:
-                    reader.hasPrev ? () => unawaited(_go(reader.prev)) : null,
-                child: const Text('上一章'),
-              ),
-              TextButton(
-                style: buttonStyle,
-                onPressed: _openFullTocAndBookmarks,
-                child: Text(
-                  '${reader.position + 1} / ${reader.chapters.length}',
-                  style: TextStyle(color: palette.muted, fontSize: 12),
-                ),
-              ),
-              TextButton(
-                style: buttonStyle,
-                onPressed:
-                    reader.hasNext ? () => unawaited(_go(reader.next)) : null,
-                child: const Text('下一章'),
+              Text(clock, style: TextStyle(color: palette.muted, fontSize: 11)),
+              Text(
+                '${position + 1} / $totalChapters',
+                style: TextStyle(color: palette.muted, fontSize: 11),
               ),
             ],
           ),
@@ -857,11 +1275,6 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
   }
 }
 
-/// 「这份测量结果是为什么条件量的」。
-///
-/// 任何一项变了都得重量：正文换了（[revision]）、窗口宽了、字号或行距改了、
-/// 系统字体缩放变了。少放一项进来的表现是「改完设置版面没动」，
-/// 多放一项只是多量一次。
 @immutable
 class _LayoutKey {
   const _LayoutKey({
@@ -871,6 +1284,8 @@ class _LayoutKey {
     required this.lineHeight,
     required this.spacing,
     required this.scaler,
+    required this.indent,
+    required this.letterSpacing,
   });
 
   final int revision;
@@ -879,6 +1294,8 @@ class _LayoutKey {
   final double lineHeight;
   final double spacing;
   final TextScaler scaler;
+  final bool indent;
+  final double letterSpacing;
 
   @override
   bool operator ==(Object other) {
@@ -888,17 +1305,24 @@ class _LayoutKey {
         other.fontSize == fontSize &&
         other.lineHeight == lineHeight &&
         other.spacing == spacing &&
-        other.scaler == scaler;
+        other.scaler == scaler &&
+        other.indent == indent &&
+        other.letterSpacing == letterSpacing;
   }
 
   @override
-  int get hashCode =>
-      Object.hash(revision, width, fontSize, lineHeight, spacing, scaler);
+  int get hashCode => Object.hash(
+        revision,
+        width,
+        fontSize,
+        lineHeight,
+        spacing,
+        scaler,
+        indent,
+        letterSpacing,
+      );
 }
 
-/// 目录抽屉。
-///
-/// 打开时直接落在当前章附近 —— 几千章的书里手动翻找「我读到哪了」是没法用的。
 class _TocSheet extends StatefulWidget {
   const _TocSheet({
     required this.chapters,
@@ -909,8 +1333,6 @@ class _TocSheet extends StatefulWidget {
 
   final List<Chapter> chapters;
   final int current;
-
-  /// 目录也跟着阅读主题走：夜里翻目录弹出一张白纸同样晃眼。
   final ReaderPalette palette;
   final ValueChanged<int> onPick;
 
@@ -919,12 +1341,9 @@ class _TocSheet extends StatefulWidget {
 }
 
 class _TocSheetState extends State<_TocSheet> {
-  /// 固定行高，所以初始位置能直接算出来，不必等布局完再 scrollTo。
   static const double _itemExtent = 48;
 
   late final ScrollController _scroll = ScrollController(
-    // 当前章摆在可视区域靠上的位置。没必要精确居中，差几行不影响
-    // 「一眼找到自己在哪」。
     initialScrollOffset: math.max(0.0, (widget.current - 2) * _itemExtent),
   );
 
@@ -973,10 +1392,11 @@ class _TocSheetState extends State<_TocSheet> {
   }
 }
 
-/// 分页阅读视图（支持滑动 / 覆盖 / 无动画三种翻页模式，按实测段高分页）。
-class _PagedChapterView extends StatefulWidget {
-  const _PagedChapterView({
-    required this.layout,
+/// 逐行精确分页阅读视图（支持滑动 / 覆盖阴影 / 无动画三种模式 + 9 宫格轻点）。
+class _ExactPagedChapterView extends StatefulWidget {
+  const _ExactPagedChapterView({
+    required this.paragraphs,
+    required this.maxWidth,
     required this.pageHeight,
     required this.sidePadding,
     required this.spacing,
@@ -984,13 +1404,16 @@ class _PagedChapterView extends StatefulWidget {
     required this.scaler,
     required this.palette,
     required this.pageMode,
+    required this.paragraphIndent,
     required this.onCharOffset,
+    required this.onCenterTap,
     required this.onPrevChapter,
     required this.onNextChapter,
     super.key,
   });
 
-  final ChapterLayout layout;
+  final List<ChapterParagraph> paragraphs;
+  final double maxWidth;
   final double pageHeight;
   final double sidePadding;
   final double spacing;
@@ -998,36 +1421,28 @@ class _PagedChapterView extends StatefulWidget {
   final TextScaler scaler;
   final ReaderPalette palette;
   final ReaderPageMode pageMode;
+  final bool paragraphIndent;
   final ValueChanged<int> onCharOffset;
+  final VoidCallback onCenterTap;
   final VoidCallback onPrevChapter;
   final VoidCallback onNextChapter;
 
   @override
-  State<_PagedChapterView> createState() => _PagedChapterViewState();
+  State<_ExactPagedChapterView> createState() => _ExactPagedChapterViewState();
 }
 
-class _PagedChapterViewState extends State<_PagedChapterView> {
-  late final List<List<ChapterParagraph>> _pages = _paginate();
+class _ExactPagedChapterViewState extends State<_ExactPagedChapterView> {
+  late final List<ReaderPageSlice> _pages = ExactChapterPaginator.paginate(
+    paragraphs: widget.paragraphs,
+    maxWidth: widget.maxWidth,
+    maxHeight: widget.pageHeight,
+    style: widget.style,
+    textScaler: widget.scaler,
+    paragraphSpacing: widget.spacing,
+    paragraphIndent: widget.paragraphIndent,
+  );
   late final PageController _pageController = PageController();
   int _currentPage = 0;
-
-  List<List<ChapterParagraph>> _paginate() {
-    final List<List<ChapterParagraph>> pages = <List<ChapterParagraph>>[];
-    List<ChapterParagraph> current = <ChapterParagraph>[];
-    double usedHeight = 0;
-    for (int i = 0; i < widget.layout.length; i++) {
-      final double extent = widget.layout.extentOf(i);
-      if (current.isNotEmpty && usedHeight + extent > widget.pageHeight) {
-        pages.add(current);
-        current = <ChapterParagraph>[];
-        usedHeight = 0;
-      }
-      current.add(widget.layout.paragraphs[i]);
-      usedHeight += extent;
-    }
-    if (current.isNotEmpty) pages.add(current);
-    return pages.isEmpty ? <List<ChapterParagraph>>[<ChapterParagraph>[]] : pages;
-  }
 
   @override
   void dispose() {
@@ -1066,10 +1481,12 @@ class _PagedChapterViewState extends State<_PagedChapterView> {
           behavior: HitTestBehavior.translucent,
           onTapUp: (TapUpDetails details) {
             final double x = details.localPosition.dx;
-            if (x < constraints.maxWidth * 0.3) {
+            if (x < constraints.maxWidth * 0.25) {
               _turnPage(-1);
-            } else if (x > constraints.maxWidth * 0.7) {
+            } else if (x > constraints.maxWidth * 0.75) {
               _turnPage(1);
+            } else {
+              widget.onCenterTap();
             }
           },
           child: Column(
@@ -1083,40 +1500,68 @@ class _PagedChapterViewState extends State<_PagedChapterView> {
                   itemCount: _pages.length,
                   onPageChanged: (int page) {
                     setState(() => _currentPage = page);
-                    final List<ChapterParagraph> items = _pages[page];
-                    if (items.isNotEmpty) {
-                      widget.onCharOffset(items.first.start);
-                    }
+                    widget.onCharOffset(_pages[page].startCharOffset);
                   },
                   itemBuilder: (BuildContext context, int pageIndex) {
-                    final List<ChapterParagraph> items = _pages[pageIndex];
-                    return Container(
-                      color: widget.palette.background,
+                    final ReaderPageSlice slice = _pages[pageIndex];
+                    final Widget pageCard = Container(
+                      decoration: BoxDecoration(
+                        color: widget.palette.background,
+                        boxShadow: widget.pageMode == ReaderPageMode.pagedCover
+                            ? <BoxShadow>[
+                                BoxShadow(
+                                  color: Colors.black.withValues(alpha: 0.16),
+                                  blurRadius: 12,
+                                  offset: const Offset(4, 0),
+                                ),
+                              ]
+                            : null,
+                      ),
                       padding: EdgeInsets.fromLTRB(
                         widget.sidePadding,
-                        16,
+                        14,
                         widget.sidePadding,
-                        12,
+                        10,
                       ),
-                      child: SingleChildScrollView(
-                        physics: const NeverScrollableScrollPhysics(),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: <Widget>[
-                            for (final ChapterParagraph p in items)
-                              Padding(
-                                padding: EdgeInsets.only(bottom: widget.spacing),
-                                child: Text(
-                                  p.text,
-                                  textAlign: TextAlign.justify,
-                                  textScaler: widget.scaler,
-                                  textHeightBehavior: const TextHeightBehavior(),
-                                  style: widget.style,
-                                ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: <Widget>[
+                          for (final PageSegment seg in slice.segments)
+                            Padding(
+                              padding: EdgeInsets.only(
+                                bottom: seg.endsParagraph ? widget.spacing : 0,
                               ),
-                          ],
-                        ),
+                              child: Text(
+                                seg.text,
+                                textAlign: TextAlign.justify,
+                                textScaler: widget.scaler,
+                                textHeightBehavior: const TextHeightBehavior(),
+                                style: widget.style,
+                              ),
+                            ),
+                        ],
                       ),
+                    );
+                    if (widget.pageMode != ReaderPageMode.pagedCover) {
+                      return pageCard;
+                    }
+                    return AnimatedBuilder(
+                      animation: _pageController,
+                      child: pageCard,
+                      builder: (BuildContext context, Widget? child) {
+                        double offset = 0;
+                        if (_pageController.hasClients &&
+                            _pageController.position.haveDimensions) {
+                          final double page = _pageController.page ?? 0;
+                          if (pageIndex > page) {
+                            offset = -(pageIndex - page) * constraints.maxWidth * 0.18;
+                          }
+                        }
+                        return Transform.translate(
+                          offset: Offset(offset, 0),
+                          child: child,
+                        );
+                      },
                     );
                   },
                 ),

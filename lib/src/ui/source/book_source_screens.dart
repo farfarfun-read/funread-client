@@ -11,7 +11,7 @@ import '../../theme/design_tokens.dart';
 import '../widgets/funread_icon.dart';
 
 /// 1:1 复刻 funread-app `BookSourceManageScreen`（后端 `/api/v1/pool` 驱动）：
-/// 书源搜索、启停开关、导入 Legado 书源 JSON 与跳转单源调试页。
+/// 书源搜索、启停开关、导入 Legado 书源 JSON、可视化规则编辑与单源四阶段调试。
 class BookSourceManageScreen extends StatefulWidget {
   const BookSourceManageScreen({super.key});
 
@@ -138,6 +138,21 @@ class _BookSourceManageScreenState extends State<BookSourceManageScreen> {
     }
   }
 
+  void _openEditor(PoolSource source) {
+    unawaited(
+      Navigator.of(context)
+          .push<void>(
+        MaterialPageRoute<void>(
+          builder: (BuildContext context) =>
+              BookSourceEditScreen(source: source),
+        ),
+      )
+          .then((_) {
+        if (mounted) unawaited(_load());
+      }),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final AppColors colors = AppColors.of(context);
@@ -182,6 +197,7 @@ class _BookSourceManageScreenState extends State<BookSourceManageScreen> {
                         itemBuilder: (BuildContext context, int index) {
                           final PoolSource source = _items[index];
                           return ListTile(
+                            onTap: () => _openEditor(source),
                             title: Text(
                               source.name.isEmpty
                                   ? '源 #${source.urlId}'
@@ -204,6 +220,11 @@ class _BookSourceManageScreenState extends State<BookSourceManageScreen> {
                             trailing: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: <Widget>[
+                                IconButton(
+                                  tooltip: '编辑规则',
+                                  onPressed: () => _openEditor(source),
+                                  icon: const FunReadIcon('ic_edit', size: 18),
+                                ),
                                 IconButton(
                                   tooltip: '调试书源',
                                   onPressed: () {
@@ -234,6 +255,297 @@ class _BookSourceManageScreenState extends State<BookSourceManageScreen> {
           ),
         ],
       ),
+    );
+  }
+}
+
+/// 1:1 复刻 funread-app `BookSourceEditScreen`：
+/// 可视化分区（基本 / 搜索 / 发现 / 详情 / 目录 / 正文 / JSON）编辑并保存回服务端。
+class BookSourceEditScreen extends StatefulWidget {
+  const BookSourceEditScreen({required this.source, super.key});
+
+  final PoolSource source;
+
+  @override
+  State<BookSourceEditScreen> createState() => _BookSourceEditScreenState();
+}
+
+class _BookSourceEditScreenState extends State<BookSourceEditScreen>
+    with SingleTickerProviderStateMixin {
+  late final TabController _tabs = TabController(length: 6, vsync: this);
+  JsonMap _rules = <String, dynamic>{};
+  String _updatedAt = '';
+  bool _loading = true;
+  bool _saving = false;
+  String? _error;
+  bool _initialized = false;
+
+  final Map<String, TextEditingController> _fields =
+      <String, TextEditingController>{};
+  final TextEditingController _rawJsonCtrl = TextEditingController();
+
+  static const List<({String tab, List<({String key, String label})> fields})>
+      _sections = <({String tab, List<({String key, String label})> fields})>[
+    (
+      tab: '基本',
+      fields: <({String key, String label})>[
+        (key: 'bookSourceName', label: '书源名称'),
+        (key: 'bookSourceUrl', label: '书源地址 (URL)'),
+        (key: 'bookSourceGroup', label: '书源分组'),
+        (key: 'bookSourceComment', label: '书源注释'),
+        (key: 'header', label: '请求头 (Header JSON)'),
+      ],
+    ),
+    (
+      tab: '搜索',
+      fields: <({String key, String label})>[
+        (key: 'searchUrl', label: '搜索地址 (searchUrl)'),
+        (key: 'ruleSearch.bookList', label: '书籍列表规则'),
+        (key: 'ruleSearch.name', label: '书名规则'),
+        (key: 'ruleSearch.author', label: '作者规则'),
+        (key: 'ruleSearch.bookUrl', label: '详情页 URL 规则'),
+        (key: 'ruleSearch.coverUrl', label: '封面 URL 规则'),
+        (key: 'ruleSearch.lastChapter', label: '最新章节规则'),
+      ],
+    ),
+    (
+      tab: '发现',
+      fields: <({String key, String label})>[
+        (key: 'exploreUrl', label: '发现地址 (exploreUrl)'),
+        (key: 'ruleExplore.bookList', label: '发现列表规则'),
+        (key: 'ruleExplore.name', label: '书名规则'),
+        (key: 'ruleExplore.author', label: '作者规则'),
+        (key: 'ruleExplore.bookUrl', label: '详情页 URL 规则'),
+      ],
+    ),
+    (
+      tab: '详情目录',
+      fields: <({String key, String label})>[
+        (key: 'ruleBookInfo.name', label: '详情-书名'),
+        (key: 'ruleBookInfo.author', label: '详情-作者'),
+        (key: 'ruleBookInfo.intro', label: '详情-简介'),
+        (key: 'ruleBookInfo.coverUrl', label: '详情-封面'),
+        (key: 'ruleBookInfo.tocUrl', label: '详情-目录地址'),
+        (key: 'ruleToc.chapterList', label: '目录-章节列表'),
+        (key: 'ruleToc.chapterName', label: '目录-章节名'),
+        (key: 'ruleToc.chapterUrl', label: '目录-章节地址'),
+      ],
+    ),
+    (
+      tab: '正文',
+      fields: <({String key, String label})>[
+        (key: 'ruleContent.content', label: '正文内容规则'),
+        (key: 'ruleContent.nextContentUrl', label: '正文下一页规则'),
+        (key: 'ruleContent.replaceRegex', label: '正文替换净化正则'),
+      ],
+    ),
+  ];
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (_initialized) return;
+    _initialized = true;
+    unawaited(_load());
+  }
+
+  @override
+  void dispose() {
+    _tabs.dispose();
+    _rawJsonCtrl.dispose();
+    for (final TextEditingController ctrl in _fields.values) {
+      ctrl.dispose();
+    }
+    super.dispose();
+  }
+
+  String _readField(JsonMap rules, String dottedKey) {
+    final List<String> parts = dottedKey.split('.');
+    Object? cur = rules;
+    for (final String p in parts) {
+      if (cur is Map) {
+        cur = cur[p];
+      } else {
+        return '';
+      }
+    }
+    return cur == null ? '' : '$cur';
+  }
+
+  void _writeField(JsonMap rules, String dottedKey, String value) {
+    final List<String> parts = dottedKey.split('.');
+    if (parts.length == 1) {
+      rules[parts[0]] = value;
+      return;
+    }
+    final Map<String, dynamic> nested = rules[parts[0]] is Map
+        ? Map<String, dynamic>.from(rules[parts[0]] as Map)
+        : <String, dynamic>{};
+    nested[parts[1]] = value;
+    rules[parts[0]] = nested;
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final ({JsonMap rules, String updatedAt}) res = await AppScope.of(context)
+          .api
+          .pool
+          .getRules(widget.source.sourceType, widget.source.urlId);
+      if (!mounted) return;
+      _rules = Map<String, dynamic>.from(res.rules);
+      _updatedAt = res.updatedAt;
+      for (final section in _sections) {
+        for (final field in section.fields) {
+          (_fields[field.key] ??= TextEditingController()).text =
+              _readField(_rules, field.key);
+        }
+      }
+      _rawJsonCtrl.text = const JsonEncoder.withIndent('  ').convert(_rules);
+      setState(() => _loading = false);
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _error = error.message;
+        _loading = false;
+      });
+    }
+  }
+
+  Future<void> _save() async {
+    if (_saving) return;
+    JsonMap payload;
+    if (_tabs.index == 5) {
+      try {
+        final Object? decoded = jsonDecode(_rawJsonCtrl.text);
+        if (decoded is! Map) throw const FormatException('根节点必须是 JSON 对象');
+        payload = decoded.cast<String, dynamic>();
+      } catch (error) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text('JSON 格式错误：$error')));
+        return;
+      }
+    } else {
+      payload = Map<String, dynamic>.from(_rules);
+      for (final MapEntry<String, TextEditingController> entry
+          in _fields.entries) {
+        _writeField(payload, entry.key, entry.value.text);
+      }
+    }
+
+    setState(() => _saving = true);
+    try {
+      final ({JsonMap rules, String updatedAt}) saved =
+          await AppScope.of(context).api.pool.saveRules(
+                widget.source.sourceType,
+                widget.source.urlId,
+                rules: payload,
+                updatedAt: _updatedAt,
+              );
+      if (!mounted) return;
+      _rules = Map<String, dynamic>.from(saved.rules);
+      _updatedAt = saved.updatedAt;
+      _rawJsonCtrl.text = const JsonEncoder.withIndent('  ').convert(_rules);
+      setState(() => _saving = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('书源规则已保存')),
+      );
+    } on ApiException catch (error) {
+      if (!mounted) return;
+      setState(() => _saving = false);
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(error.message)));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final AppColors colors = AppColors.of(context);
+    return Scaffold(
+      appBar: AppBar(
+        title: Text('编辑书源：${widget.source.name}'),
+        actions: <Widget>[
+          IconButton(
+            tooltip: '调试该书源',
+            onPressed: () {
+              unawaited(
+                Navigator.of(context).push<void>(
+                  MaterialPageRoute<void>(
+                    builder: (BuildContext context) =>
+                        BookSourceDebugScreen(source: widget.source),
+                  ),
+                ),
+              );
+            },
+            icon: const FunReadIcon('ic_bug_report', size: 20),
+          ),
+          IconButton(
+            tooltip: '保存规则',
+            onPressed: _loading || _saving ? null : () => unawaited(_save()),
+            icon: const FunReadIcon('ic_save', size: 20),
+          ),
+        ],
+        bottom: TabBar(
+          controller: _tabs,
+          isScrollable: true,
+          labelColor: colors.accent,
+          unselectedLabelColor: colors.secondaryText,
+          indicatorColor: colors.accent,
+          tabs: <Widget>[
+            for (final section in _sections) Tab(text: section.tab),
+            const Tab(text: '原始 JSON'),
+          ],
+        ),
+      ),
+      body: _loading
+          ? const Center(child: CircularProgressIndicator())
+          : _error != null
+              ? Center(child: Text(_error!))
+              : TabBarView(
+                  controller: _tabs,
+                  children: <Widget>[
+                    for (final section in _sections)
+                      ListView(
+                        padding: const EdgeInsets.all(DesignTokens.spacingLg),
+                        children: <Widget>[
+                          for (final field in section.fields) ...<Widget>[
+                            TextField(
+                              controller: _fields[field.key],
+                              maxLines: field.key == 'exploreUrl' ||
+                                      field.key == 'header'
+                                  ? 4
+                                  : 2,
+                              minLines: 1,
+                              decoration:
+                                  InputDecoration(labelText: field.label),
+                            ),
+                            const SizedBox(height: 12),
+                          ],
+                        ],
+                      ),
+                    Padding(
+                      padding: const EdgeInsets.all(DesignTokens.spacingLg),
+                      child: TextField(
+                        controller: _rawJsonCtrl,
+                        expands: true,
+                        maxLines: null,
+                        minLines: null,
+                        textAlignVertical: TextAlignVertical.top,
+                        style: const TextStyle(
+                          fontFamily: 'monospace',
+                          fontSize: 12,
+                        ),
+                        decoration: const InputDecoration(
+                          labelText: '完整书源 JSON',
+                          alignLabelWithHint: true,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
     );
   }
 }

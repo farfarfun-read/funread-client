@@ -21,6 +21,8 @@ class MemorySettings implements SettingsStore {
 
   ReaderSettings reader = const ReaderSettings();
   AppThemeConfig theme;
+  List<String> searchHistory = <String>[];
+  List<JsonMap> themePresets = <JsonMap>[];
 
   /// 写过几次。拖滑块只该在松手时写一次。
   int writes = 0;
@@ -59,5 +61,23 @@ class MemorySettings implements SettingsStore {
   @override
   Future<void> saveThemeConfig(AppThemeConfig value) async {
     theme = value;
+  }
+
+  @override
+  Future<List<String>> loadSearchHistory() async =>
+      List<String>.of(searchHistory);
+
+  @override
+  Future<void> saveSearchHistory(List<String> items) async {
+    searchHistory = List<String>.of(items);
+  }
+
+  @override
+  Future<List<JsonMap>> loadThemePresets() async =>
+      List<JsonMap>.of(themePresets);
+
+  @override
+  Future<void> saveThemePresets(List<JsonMap> presets) async {
+    themePresets = List<JsonMap>.of(presets);
   }
 }

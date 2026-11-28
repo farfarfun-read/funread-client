@@ -75,4 +75,36 @@ class PoolApi {
     );
     return PoolDebugResult.fromJson(asMap(data));
   }
+
+  Future<({JsonMap rules, String updatedAt})> getRules(
+    String sourceType,
+    int urlId,
+  ) async {
+    final Object? data = await _client.get('/pool/$sourceType/$urlId/rules');
+    final JsonMap map = asMap(data);
+    return (
+      rules: asMap(map['rules']),
+      updatedAt: map['updated_at'] is String ? map['updated_at'] as String : '',
+    );
+  }
+
+  Future<({JsonMap rules, String updatedAt})> saveRules(
+    String sourceType,
+    int urlId, {
+    required JsonMap rules,
+    required String updatedAt,
+  }) async {
+    final Object? data = await _client.put(
+      '/pool/$sourceType/$urlId/rules',
+      body: <String, dynamic>{
+        'rules': rules,
+        'updated_at': updatedAt,
+      },
+    );
+    final JsonMap map = asMap(data);
+    return (
+      rules: asMap(map['rules']),
+      updatedAt: map['updated_at'] is String ? map['updated_at'] as String : '',
+    );
+  }
 }

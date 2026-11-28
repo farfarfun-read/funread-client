@@ -8,8 +8,10 @@ import '../../models/models.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/design_tokens.dart';
 
+enum _ReadRecordSort { recent, duration, name }
+
 /// 1:1 复刻 funread-app `ReadRecordScreen` + `SharedMonthHeatMap`：
-/// 7 列（周一至周日）月度阅读热力图 + 6 级色阶图例 + 书籍累计阅读时长排行。
+/// 7 列月度阅读热力图 + 6 级色阶图例 + 搜索筛选 + 时间/时长/书名三档排序 + 书籍阅读时长排行。
 class ReadRecordScreen extends StatefulWidget {
   const ReadRecordScreen({super.key});
 
@@ -18,17 +20,18 @@ class ReadRecordScreen extends StatefulWidget {
 }
 
 class _ReadRecordScreenState extends State<ReadRecordScreen> {
+  final TextEditingController _query = TextEditingController();
   late int _year = DateTime.now().year;
   late int _month = DateTime.now().month;
   int _selectedDay = 0;
+  _ReadRecordSort _sort = _ReadRecordSort.recent;
 
   ReadRecordsSummary? _summary;
   bool _loading = true;
   String? _error;
   bool _initialized = false;
 
-  String get _monthParam =>
-      '$_year-${_month.toString().padLeft(2, '0')}';
+  String get _monthParam => '$_year-${_month.toString().padLeft(2, '0')}';
 
   @override
   void didChangeDependencies() {
@@ -36,6 +39,12 @@ class _ReadRecordScreenState extends State<ReadRecordScreen> {
     if (_initialized) return;
     _initialized = true;
     unawaited(_load());
+  }
+
+  @override
+  void dispose() {
+    _query.dispose();
+    super.dispose();
   }
 
   Future<void> _load() async {
@@ -83,6 +92,30 @@ class _ReadRecordScreenState extends State<ReadRecordScreen> {
     }
   }
 
+  List<BookReadRecord> _filteredAndSortedBooks() {
+    final List<BookReadRecord> raw =
+        _summary?.books ?? const <BookReadRecord>[];
+    final String needle = _query.text.trim().toLowerCase();
+    final List<BookReadRecord> list = <BookReadRecord>[
+      for (final BookReadRecord item in raw)
+        if (needle.isEmpty ||
+            item.bookName.toLowerCase().contains(needle) ||
+            item.bookKey.toLowerCase().contains(needle))
+          item,
+    ];
+    list.sort((BookReadRecord a, BookReadRecord b) {
+      switch (_sort) {
+        case _ReadRecordSort.recent:
+          return b.lastReadAt.compareTo(a.lastReadAt);
+        case _ReadRecordSort.duration:
+          return b.durationMs.compareTo(a.durationMs);
+        case _ReadRecordSort.name:
+          return a.bookName.compareTo(b.bookName);
+      }
+    });
+    return list;
+  }
+
   static String formatDuration(int ms) {
     final int seconds = (ms / 1000).floor();
     if (seconds < 60) return '$seconds 秒';
@@ -106,9 +139,34 @@ class _ReadRecordScreenState extends State<ReadRecordScreen> {
         }
       }
     }
+    final List<BookReadRecord> visibleBooks = _filteredAndSortedBooks();
 
     return Scaffold(
-      appBar: AppBar(title: const Text('阅读记录')),
+      appBar: AppBar(
+        title: const Text('阅读记录'),
+        actions: <Widget>[
+          PopupMenuButton<_ReadRecordSort>(
+            tooltip: '排序方式',
+            initialValue: _sort,
+            onSelected: (_ReadRecordSort v) => setState(() => _sort = v),
+            itemBuilder: (BuildContext context) =>
+                const <PopupMenuEntry<_ReadRecordSort>>[
+              PopupMenuItem<_ReadRecordSort>(
+                value: _ReadRecordSort.recent,
+                child: Text('按最近阅读排序'),
+              ),
+              PopupMenuItem<_ReadRecordSort>(
+                value: _ReadRecordSort.duration,
+                child: Text('按阅读时长排序'),
+              ),
+              PopupMenuItem<_ReadRecordSort>(
+                value: _ReadRecordSort.name,
+                child: Text('按书名排序'),
+              ),
+            ],
+          ),
+        ],
+      ),
       body: RefreshIndicator(
         onRefresh: _load,
         child: _loading && _summary == null
@@ -155,7 +213,8 @@ class _ReadRecordScreenState extends State<ReadRecordScreen> {
                               ),
                               Center(
                                 child: ConstrainedBox(
-                                  constraints: const BoxConstraints(maxWidth: 320),
+                                  constraints:
+                                      const BoxConstraints(maxWidth: 320),
                                   child: MonthHeatMap(
                                     year: _year,
                                     month: _month,
@@ -184,16 +243,33 @@ class _ReadRecordScreenState extends State<ReadRecordScreen> {
                         ),
                       ),
                       const SizedBox(height: DesignTokens.spacingLg),
-                      Text(
-                        '书籍阅读排行',
-                        style: TextStyle(
-                          color: colors.primaryText,
-                          fontSize: 15,
-                          fontWeight: FontWeight.w600,
-                        ),
+                      Row(
+                        children: <Widget>[
+                          Expanded(
+                            child: Text(
+                              '书籍阅读排行',
+                              style: TextStyle(
+                                color: colors.primaryText,
+                                fontSize: 15,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                          SizedBox(
+                            width: 160,
+                            child: TextField(
+                              controller: _query,
+                              onChanged: (_) => setState(() {}),
+                              decoration: const InputDecoration(
+                                hintText: '筛选书名',
+                                prefixIcon: Icon(Icons.search, size: 16),
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                       const SizedBox(height: DesignTokens.spacingDefault),
-                      if (_summary == null || _summary!.books.isEmpty)
+                      if (visibleBooks.isEmpty)
                         Padding(
                           padding: const EdgeInsets.all(24),
                           child: Center(
@@ -204,7 +280,7 @@ class _ReadRecordScreenState extends State<ReadRecordScreen> {
                           ),
                         )
                       else
-                        for (final BookReadRecord item in _summary!.books)
+                        for (final BookReadRecord item in visibleBooks)
                           ListTile(
                             contentPadding: EdgeInsets.zero,
                             title: Text(
@@ -357,7 +433,7 @@ class MonthHeatMap extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final AppColors colors = AppColors.of(context);
-    final int firstWeekday = DateTime(year, month, 1).weekday; // 1=Mon..7=Sun
+    final int firstWeekday = DateTime(year, month, 1).weekday;
     final int leadingBlanks = firstWeekday - 1;
     final int daysInMonth = DateTime(year, month + 1, 0).day;
     final int totalCells = leadingBlanks + daysInMonth;

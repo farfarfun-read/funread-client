@@ -112,6 +112,97 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
     );
   }
 
+  Future<void> _editBookInfo() async {
+    final BookDetailController detail = _detail!;
+    final BookInfo? info = detail.info;
+    if (info == null || !detail.onShelf) return;
+    final TextEditingController nameCtrl =
+        TextEditingController(text: info.name);
+    final TextEditingController authorCtrl =
+        TextEditingController(text: info.author);
+    final TextEditingController coverCtrl =
+        TextEditingController(text: info.coverUrl);
+    final TextEditingController introCtrl =
+        TextEditingController(text: info.intro);
+    final TextEditingController groupCtrl = TextEditingController();
+    final bool? ok = await showDialog<bool>(
+      context: context,
+      builder: (BuildContext dialogContext) => AlertDialog(
+        title: const Text('编辑书籍信息与封面'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: <Widget>[
+              TextField(
+                controller: nameCtrl,
+                decoration: const InputDecoration(labelText: '书名'),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: authorCtrl,
+                decoration: const InputDecoration(labelText: '作者'),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: coverCtrl,
+                decoration: const InputDecoration(labelText: '自定义封面 URL'),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: groupCtrl,
+                decoration: const InputDecoration(
+                  labelText: '分组（留空不修改）',
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: introCtrl,
+                maxLines: 3,
+                decoration: const InputDecoration(labelText: '简介'),
+              ),
+            ],
+          ),
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('保存'),
+          ),
+        ],
+      ),
+    );
+    final String nextName = nameCtrl.text.trim();
+    final String nextAuthor = authorCtrl.text.trim();
+    final String nextCover = coverCtrl.text.trim();
+    final String nextIntro = introCtrl.text.trim();
+    final String nextGroup = groupCtrl.text.trim();
+    nameCtrl.dispose();
+    authorCtrl.dispose();
+    coverCtrl.dispose();
+    introCtrl.dispose();
+    groupCtrl.dispose();
+    if (ok != true || !mounted) return;
+    try {
+      await AppScope.of(context).api.shelf.patch(
+            detail.ref.bookKey,
+            name: nextName.isEmpty ? null : nextName,
+            author: nextAuthor.isEmpty ? null : nextAuthor,
+            coverUrl: nextCover.isEmpty ? null : nextCover,
+            intro: nextIntro.isEmpty ? null : nextIntro,
+            group: nextGroup.isEmpty ? null : nextGroup,
+          );
+      if (!mounted) return;
+      _say('已保存书籍自定义信息');
+    } catch (error) {
+      if (!mounted) return;
+      _say('保存失败：$error');
+    }
+  }
+
   void _openFullToc() {
     final BookDetailController detail = _detail!;
     if (detail.chapters.isEmpty) return;
@@ -234,6 +325,12 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
           appBar: AppBar(
             title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
             actions: <Widget>[
+              if (detail.onShelf && detail.info != null)
+                IconButton(
+                  tooltip: '编辑信息与封面',
+                  onPressed: () => unawaited(_editBookInfo()),
+                  icon: const FunReadIcon('ic_edit', size: 20),
+                ),
               if (detail.chapters.isNotEmpty)
                 IconButton(
                   tooltip: '离线缓存',
@@ -403,7 +500,13 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
                 children: <Widget>[
                   ClipRRect(
                     borderRadius: DesignTokens.borderRadiusDefault,
-                    child: BookCover(url: info.coverUrl, width: 84, height: 116),
+                    child: BookCover(
+                      url: info.coverUrl,
+                      title: info.name.isEmpty ? widget.ref.name : info.name,
+                      author: info.author,
+                      width: 84,
+                      height: 116,
+                    ),
                   ),
                   const SizedBox(width: 16),
                   Expanded(
