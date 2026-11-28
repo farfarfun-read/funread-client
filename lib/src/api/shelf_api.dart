@@ -90,14 +90,14 @@ class ShelfApi {
     final Object? data = await _client.patch(
       '/shelf/$bookKey',
       body: <String, dynamic>{
-        if (pinned != null) 'pinned': pinned,
-        if (sortOrder != null) 'sort_order': sortOrder,
-        if (canUpdate != null) 'can_update': canUpdate,
-        if (name != null) 'name': name,
-        if (author != null) 'author': author,
-        if (coverUrl != null) 'cover_url': coverUrl,
-        if (intro != null) 'intro': intro,
-        if (group != null) 'group': group,
+        'pinned': ?pinned,
+        'sort_order': ?sortOrder,
+        'can_update': ?canUpdate,
+        'name': ?name,
+        'author': ?author,
+        'cover_url': ?coverUrl,
+        'intro': ?intro,
+        'group': ?group,
       },
     );
     return ShelfBook.fromJson(asMap(data));
@@ -134,7 +134,7 @@ class ShelfApi {
     final Object? data = await _client.post(
       '/shelf/check-updates',
       body: <String, dynamic>{
-        if (bookKeys != null) 'book_keys': bookKeys,
+        'book_keys': ?bookKeys,
       },
     );
     final Object? taskId = asMap(data)['task_id'];

@@ -386,7 +386,7 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
                   child: Image.network(
                     info.coverUrl,
                     fit: BoxFit.cover,
-                    errorBuilder: (BuildContext _, Object __, StackTrace? ___) =>
+                    errorBuilder: (BuildContext _, Object _, StackTrace? _) =>
                         const SizedBox.shrink(),
                   ),
                 ),

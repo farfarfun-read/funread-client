@@ -54,8 +54,8 @@ class ClientFeaturesApi {
     final Object? data = await _client.put(
       '/bookmarks/$id',
       body: <String, dynamic>{
-        if (bookText != null) 'book_text': bookText,
-        if (content != null) 'content': content,
+        'book_text': ?bookText,
+        'content': ?content,
       },
     );
     return BookmarkItem.fromJson(asMap(data));
@@ -78,7 +78,7 @@ class ClientFeaturesApi {
         'book_key': bookKey,
         'book_name': bookName,
         'delta_ms': deltaMs,
-        if (readDate != null) 'read_date': readDate,
+        'read_date': ?readDate,
       },
     );
   }

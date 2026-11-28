@@ -131,7 +131,7 @@ class ReaderApi {
         'chapters': <Map<String, dynamic>>[
           for (final Chapter chapter in chapters) chapter.toJson(),
         ],
-        if (book != null) 'book': book.toJson(),
+        'book': ?book?.toJson(),
         'apply_replace': applyReplace,
       },
       receiveTimeout: const Duration(seconds: 120),

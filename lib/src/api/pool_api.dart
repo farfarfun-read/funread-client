@@ -41,8 +41,8 @@ class PoolApi {
     final Object? data = await _client.patch(
       '/pool/$sourceType/$urlId',
       body: <String, dynamic>{
-        if (enabled != null) 'enabled': enabled,
-        if (weight != null) 'weight': weight,
+        'enabled': ?enabled,
+        'weight': ?weight,
         'reset_failures': resetFailures,
       },
     );

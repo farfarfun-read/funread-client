@@ -9,8 +9,16 @@ import '../../state/theme_controller.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/design_tokens.dart';
 import '../bookshelf/bookshelf_screen.dart';
+import '../config/all_bookmark_screen.dart';
+import '../config/read_record_screen.dart';
+import '../config/replace_rule_screen.dart';
+import '../config/theme_config_screen.dart';
+import '../explore/explore_screen.dart';
+import '../home/home_screen.dart';
 import '../offline/offline_storage_screen.dart';
+import '../rss/rss_screens.dart';
 import '../search_screen.dart';
+import '../source/book_source_screens.dart';
 import '../widgets/funread_icon.dart';
 import 'main_nav.dart';
 
@@ -55,22 +63,10 @@ class _MainScreenState extends State<MainScreen> {
     }
   }
 
-  void _openSearch() {
+  void _push(Widget page) {
     unawaited(
       Navigator.of(context).push<void>(
-        MaterialPageRoute<void>(
-          builder: (BuildContext context) => const SearchScreen(),
-        ),
-      ),
-    );
-  }
-
-  void _openOfflineStorage() {
-    unawaited(
-      Navigator.of(context).push<void>(
-        MaterialPageRoute<void>(
-          builder: (BuildContext context) => const OfflineStorageScreen(),
-        ),
+        MaterialPageRoute<void>(builder: (BuildContext context) => page),
       ),
     );
   }
@@ -90,13 +86,16 @@ class _MainScreenState extends State<MainScreen> {
         }
       },
       children: <Widget>[
-        _HomeTab(onOpenSearch: _openSearch),
-        BookshelfScreen(
-          onOpenSearch: _openSearch,
-          onOpenStorageManage: _openOfflineStorage,
+        HomeScreen(
+          onOpenSearch: () => _push(const SearchScreen()),
+          onSwitchTab: (int i) => _selectTab(i, isEInk: colors.isEInk),
         ),
-        _ExploreTab(onOpenSearch: _openSearch),
-        _MyTab(onOpenStorageManage: _openOfflineStorage),
+        BookshelfScreen(
+          onOpenSearch: () => _push(const SearchScreen()),
+          onOpenStorageManage: () => _push(const OfflineStorageScreen()),
+        ),
+        ExploreScreen(onOpenSearch: () => _push(const SearchScreen())),
+        _MyTab(onPush: _push),
       ],
     );
 
@@ -131,152 +130,11 @@ class _MainScreenState extends State<MainScreen> {
   }
 }
 
-class _HomeTab extends StatelessWidget {
-  const _HomeTab({required this.onOpenSearch});
-
-  final VoidCallback onOpenSearch;
-
-  @override
-  Widget build(BuildContext context) {
-    final AppColors colors = AppColors.of(context);
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('主页'),
-        actions: <Widget>[
-          IconButton(
-            tooltip: '搜索',
-            onPressed: onOpenSearch,
-            icon: const FunReadIcon('ic_search', size: 22),
-          ),
-        ],
-      ),
-      body: ListView(
-        padding: const EdgeInsets.all(DesignTokens.spacingLg),
-        children: <Widget>[
-          InkWell(
-            onTap: onOpenSearch,
-            borderRadius: DesignTokens.borderRadiusDefault,
-            child: Container(
-              height: DesignTokens.viewHeightLarge,
-              padding: const EdgeInsets.symmetric(
-                horizontal: DesignTokens.spacingMd,
-              ),
-              decoration: BoxDecoration(
-                color: colors.bottomBackground,
-                borderRadius: DesignTokens.borderRadiusDefault,
-                border: Border.all(
-                  color: colors.divider,
-                  width: DesignTokens.strokeHairline,
-                ),
-              ),
-              child: Row(
-                children: <Widget>[
-                  FunReadIcon(
-                    'ic_search',
-                    size: 18,
-                    color: colors.secondaryText,
-                  ),
-                  const SizedBox(width: DesignTokens.spacingDefault),
-                  Text(
-                    '搜索书名、作者或书源',
-                    style: TextStyle(
-                      color: colors.secondaryText,
-                      fontSize: 14,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-          const SizedBox(height: DesignTokens.spacingLg),
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(DesignTokens.spacingLg),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  Text(
-                    '欢迎使用 FunRead',
-                    style: Theme.of(context).textTheme.titleMedium,
-                  ),
-                  const SizedBox(height: DesignTokens.spacingDefault),
-                  Text(
-                    '所有书源解析、搜索聚合与进度同步由后端服务统一驱动，客户端专注阅读体验与本地单本离线缓存。',
-                    style: Theme.of(context).textTheme.bodySmall,
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _ExploreTab extends StatelessWidget {
-  const _ExploreTab({required this.onOpenSearch});
-
-  final VoidCallback onOpenSearch;
-
-  @override
-  Widget build(BuildContext context) {
-    final AppColors colors = AppColors.of(context);
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('发现'),
-        actions: <Widget>[
-          IconButton(
-            tooltip: '搜索',
-            onPressed: onOpenSearch,
-            icon: const FunReadIcon('ic_search', size: 22),
-          ),
-        ],
-      ),
-      body: Center(
-        child: Padding(
-          padding: const EdgeInsets.all(DesignTokens.spacingXl),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              FunReadIcon(
-                'ic_bottom_explore_e',
-                size: 48,
-                color: colors.textDisabled,
-              ),
-              const SizedBox(height: DesignTokens.spacingMd),
-              Text(
-                '书源发现与分类榜单',
-                style: TextStyle(
-                  color: colors.primaryText,
-                  fontSize: 15,
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
-              const SizedBox(height: DesignTokens.spacingXs),
-              Text(
-                '正在接入服务端书源发现频道，当前可先使用全源聚合搜索。',
-                textAlign: TextAlign.center,
-                style: TextStyle(color: colors.secondaryText, fontSize: 13),
-              ),
-              const SizedBox(height: DesignTokens.spacingLg),
-              OutlinedButton(
-                onPressed: onOpenSearch,
-                child: const Text('打开搜索'),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// 1:1 对齐 funread-app `MyConfigScreen` 分组布局。
+/// 1:1 对齐 funread-app `MyConfigScreen` 分组布局与全功能入口。
 class _MyTab extends StatelessWidget {
-  const _MyTab({required this.onOpenStorageManage});
+  const _MyTab({required this.onPush});
 
-  final VoidCallback onOpenStorageManage;
+  final ValueChanged<Widget> onPush;
 
   void _showThemeDialog(BuildContext context, ThemeController controller) {
     unawaited(
@@ -311,9 +169,17 @@ class _MyTab extends StatelessWidget {
     );
   }
 
-  void _showComingSoon(BuildContext context, String feature) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('$feature 将在后续里程碑接入')),
+  void _showAbout(BuildContext context) {
+    showAboutDialog(
+      context: context,
+      applicationName: AppConfig.appName,
+      applicationVersion: '0.2.0',
+      children: const <Widget>[
+        Text(
+          'FunRead 全端 Flutter 客户端：1:1 复刻 funread-app 界面，'
+          '所有规则解析与书源管理由 funread-api 承接，支持单本小说本地离线缓存。',
+        ),
+      ],
     );
   }
 
@@ -399,49 +265,48 @@ class _MyTab extends StatelessWidget {
                 onTap: () => _showThemeDialog(context, theme),
               ),
               _ConfigTile(
+                icon: 'ic_interface_setting',
+                title: '主题与外观设置',
+                subtitle: '强调色预设、底栏样式与云端偏好同步',
+                onTap: () => onPush(const ThemeConfigScreen()),
+              ),
+              _ConfigTile(
                 icon: 'ic_download_line',
                 title: '本地离线缓存',
                 subtitle: '查看单本缓存章数、占用空间与清理',
-                onTap: onOpenStorageManage,
+                onTap: () => onPush(const OfflineStorageScreen()),
               ),
               _ConfigTile(
-                icon: 'ic_cfg_backup',
-                title: '备份与恢复',
-                subtitle: '服务端同步与配置导出',
-                onTap: () => _showComingSoon(context, '备份与恢复'),
-              ),
-              _ConfigTile(
-                icon: 'ic_cfg_web',
-                title: 'Web 服务',
-                subtitle: '局域网访问与接口地址',
-                onTap: () => _showComingSoon(context, 'Web 服务'),
-              ),
-              _ConfigTile(
-                icon: 'ic_other_setting',
-                title: '其他设置',
-                onTap: () => _showComingSoon(context, '其他设置'),
+                icon: 'ic_web_outline',
+                title: 'RSS 订阅',
+                subtitle: '管理 Feed 与 Legado RSS 订阅源',
+                onTap: () => onPush(const RssListScreen()),
               ),
               const Divider(),
               const _SectionHeader(title: '管理与记录'),
               _ConfigTile(
                 icon: 'ic_cfg_source',
-                title: '书源管理',
-                onTap: () => _showComingSoon(context, '书源管理'),
+                title: '书源管理与调试',
+                subtitle: '搜索、启停、JSON 导入与单源全链路追踪',
+                onTap: () => onPush(const BookSourceManageScreen()),
               ),
               _ConfigTile(
                 icon: 'ic_cfg_replace',
                 title: '替换净化',
-                onTap: () => _showComingSoon(context, '替换净化'),
+                subtitle: '管理服务端正文净化规则与即时正则测试',
+                onTap: () => onPush(const ReplaceRuleScreen()),
               ),
               _ConfigTile(
                 icon: 'ic_bookmark',
-                title: '书签',
-                onTap: () => _showComingSoon(context, '书签'),
+                title: '所有书签',
+                subtitle: '跨书搜索、笔记编辑与 Markdown 导出',
+                onTap: () => onPush(const AllBookmarkScreen()),
               ),
               _ConfigTile(
                 icon: 'ic_history',
                 title: '阅读记录',
-                onTap: () => _showComingSoon(context, '阅读记录'),
+                subtitle: '月度阅读热力图与书籍阅读时长统计',
+                onTap: () => onPush(const ReadRecordScreen()),
               ),
               const Divider(),
               const _SectionHeader(title: '关于'),
@@ -449,7 +314,7 @@ class _MyTab extends StatelessWidget {
                 icon: 'ic_cfg_about',
                 title: '关于 ${AppConfig.appName}',
                 subtitle: '跨平台 Flutter 客户端（全后端驱动 + 本地单本缓存）',
-                onTap: () => _showComingSoon(context, '关于页面'),
+                onTap: () => _showAbout(context),
               ),
               const SizedBox(height: DesignTokens.spacingXl),
             ],
