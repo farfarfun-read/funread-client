@@ -101,6 +101,7 @@ class ReaderApi {
     required Chapter chapter,
     BookInfo? book,
     String bookKey = '',
+    String nextChapterUrl = '',
   }) async {
     final Object? data = await _client.post(
       '/reader/content',
@@ -109,6 +110,7 @@ class ReaderApi {
         'chapter': chapter.toJson(),
         'book': book?.toJson(),
         'book_key': bookKey,
+        if (nextChapterUrl.isNotEmpty) 'next_chapter_url': nextChapterUrl,
       },
       receiveTimeout: const Duration(seconds: 60),
     );

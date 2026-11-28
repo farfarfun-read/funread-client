@@ -88,6 +88,7 @@ class Chapter {
     this.updateTime = '',
     this.isVip = false,
     this.isPay = false,
+    this.isVolume = false,
     this.variables = const <String, String>{},
   });
 
@@ -99,6 +100,7 @@ class Chapter {
       updateTime: asString(json['update_time']),
       isVip: asBool(json['is_vip']),
       isPay: asBool(json['is_pay']),
+      isVolume: asBool(json['is_volume']),
       variables: asStringMap(json['variables']),
     );
   }
@@ -109,6 +111,7 @@ class Chapter {
   final String updateTime;
   final bool isVip;
   final bool isPay;
+  final bool isVolume;
   final Map<String, String> variables;
 
   JsonMap toJson() {
@@ -119,6 +122,7 @@ class Chapter {
       'update_time': updateTime,
       'is_vip': isVip,
       'is_pay': isPay,
+      if (isVolume) 'is_volume': isVolume,
       'variables': variables,
     };
   }

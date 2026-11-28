@@ -151,6 +151,9 @@ class ReaderController extends ChangeNotifier {
         book: _info,
         // 带 book_key 才走服务端那层章节缓存（命中直接读，未命中抓完写回）。
         bookKey: _ref.bookKey,
+        // 传入下一章 URL，确保后端 nextContentUrl 翻页在章界处准确截断。
+        nextChapterUrl:
+            _position + 1 < _chapters.length ? _chapters[_position + 1].url : '',
       );
       if (token != _generation) return;
       _fromLocalCache = localHit;
