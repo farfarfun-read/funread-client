@@ -34,13 +34,15 @@ class BookCover extends StatelessWidget {
 
   Widget _placeholder(BuildContext context) {
     final ThemeData theme = Theme.of(context);
+    final double iconSize = width.isFinite ? (width * 0.5).clamp(16.0, 48.0) : 32.0;
     return Container(
       width: width,
       height: height,
       color: theme.colorScheme.surfaceContainerHighest,
+      alignment: Alignment.center,
       child: Icon(
         Icons.book_outlined,
-        size: width * 0.5,
+        size: iconSize,
         color: theme.disabledColor,
       ),
     );

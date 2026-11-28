@@ -153,14 +153,19 @@ class _ReadRecordScreenState extends State<ReadRecordScreen> {
                                   ),
                                 ],
                               ),
-                              MonthHeatMap(
-                                year: _year,
-                                month: _month,
-                                dataMs: dayDurationMap,
-                                selectedDay: _selectedDay,
-                                onSelectDay: (int day) => setState(
-                                  () => _selectedDay =
-                                      _selectedDay == day ? 0 : day,
+                              Center(
+                                child: ConstrainedBox(
+                                  constraints: const BoxConstraints(maxWidth: 320),
+                                  child: MonthHeatMap(
+                                    year: _year,
+                                    month: _month,
+                                    dataMs: dayDurationMap,
+                                    selectedDay: _selectedDay,
+                                    onSelectDay: (int day) => setState(
+                                      () => _selectedDay =
+                                          _selectedDay == day ? 0 : day,
+                                    ),
+                                  ),
                                 ),
                               ),
                               if (_selectedDay > 0) ...<Widget>[
