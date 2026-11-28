@@ -138,9 +138,9 @@ class AppThemeConfig {
         json['label_mode'] is int ? json['label_mode'] as int : 1,
       ),
       bottomBarHeight:
-          asInt(json['bar_height'], fallback: 56).clamp(44, 72),
+          (asIntOrNull(json['bar_height']) ?? 56).clamp(44, 72),
       bottomBarIconSize:
-          asInt(json['icon_size'], fallback: 24).clamp(18, 32),
+          (asIntOrNull(json['icon_size']) ?? 24).clamp(18, 32),
     );
   }
 }
