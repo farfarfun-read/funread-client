@@ -3,18 +3,17 @@ import 'package:flutter/widgets.dart';
 import 'api/funread_api.dart';
 import 'state/auth_controller.dart';
 import 'state/reader_settings_controller.dart';
+import 'state/theme_controller.dart';
 
 /// 全应用共享的长生命周期对象。
-///
-/// 没有引 provider / riverpod / get_it：这一版只有三个单例，
-/// 一个 InheritedWidget 就够了，而每多一个状态管理依赖，
-/// 以后换架构就多一层要拆的东西。等真的出现跨页面的复杂依赖图再说。
 class AppServices {
   AppServices({
     required this.api,
     required this.auth,
     ReaderSettingsController? readerSettings,
-  }) : readerSettings = readerSettings ?? ReaderSettingsController();
+    ThemeController? theme,
+  })  : readerSettings = readerSettings ?? ReaderSettingsController(),
+        theme = theme ?? ThemeController();
 
   factory AppServices.create({String? baseUrl}) {
     final FunreadApi api = FunreadApi(baseUrl: baseUrl);
@@ -28,9 +27,13 @@ class AppServices {
   /// 而每屏一个控制器的那套（搜索 / 详情 / 正文）生命周期正是跟着屏幕走的。
   final ReaderSettingsController readerSettings;
 
+  /// 全局主题与导航栏偏好（4 档模式：跟随系统 / 浅色 / 深色 / E-Ink）。
+  final ThemeController theme;
+
   void dispose() {
     auth.dispose();
     readerSettings.dispose();
+    theme.dispose();
   }
 }
 

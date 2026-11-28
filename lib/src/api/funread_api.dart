@@ -11,20 +11,14 @@ export 'auth_api.dart';
 export 'reader_api.dart';
 export 'shelf_api.dart';
 
-/// 界面依赖的唯一入口。
-///
-/// 按后端 router 分组（auth / shelf / reader），而不是摊成一个上百个方法的
-/// 大对象 —— 后端就是这么分的，保持一致之后「这个接口在哪」不用查。
-///
-/// 测试里不需要为它写 mock：传一个挂了假 `HttpClientAdapter` 的 [Dio] 进来，
-/// 走的就是真实的序列化与错误翻译路径，比 mock 一层接口覆盖得多。
+/// 界面依赖的唯一 API 入口，按后端 router 分组（auth / shelf / reader）。
 class FunreadApi {
-  FunreadApi({String? baseUrl, Dio? dio, CredentialInstaller? installCredentials})
+  FunreadApi({String? baseUrl, Dio? dio, String? bearerToken})
       : this.fromClient(
           ApiClient(
             baseUrl: baseUrl,
             dio: dio,
-            installCredentials: installCredentials,
+            bearerToken: bearerToken,
           ),
         );
 
@@ -40,5 +34,9 @@ class FunreadApi {
 
   String get baseUrl => client.baseUrl;
 
+  String? get bearerToken => client.bearerToken;
+
   void useBaseUrl(String value) => client.useBaseUrl(value);
+
+  void setBearerToken(String? token) => client.setBearerToken(token);
 }

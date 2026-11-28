@@ -6,13 +6,6 @@ import 'package:funread_client/src/models/models.dart';
 
 import 'support/fake_adapter.dart';
 
-/// 凭证层的空实现。
-///
-/// 真实的那个在原生端会去问 path_provider 要目录，而平台通道在测试里要么
-/// 抛 MissingPluginException、要么根本回不来。这里要测的是 URL 拼接和错误
-/// 翻译，和 cookie 存哪儿无关。
-Future<void> noCredentials(Dio dio) async {}
-
 void main() {
   ({FunreadApi api, FakeAdapter adapter}) build(
     FakeResponse Function(RequestOptions options) respond,
@@ -23,14 +16,12 @@ void main() {
       api: FunreadApi(
         baseUrl: 'http://nas.test:18811',
         dio: dio,
-        installCredentials: noCredentials,
       ),
       adapter: adapter,
     );
   }
 
-  ApiClient client(String baseUrl) =>
-      ApiClient(baseUrl: baseUrl, installCredentials: noCredentials);
+  ApiClient client(String baseUrl) => ApiClient(baseUrl: baseUrl);
 
   group('基址归一化', () {
     test('收掉尾斜杠、误粘的 /api/v1，并补上默认 scheme', () {
@@ -262,8 +253,67 @@ void main() {
     });
   });
 
-  group('logout', () {
-    test('204 没有 body，不该当成解析失败', () async {
+  group('auth & Bearer Token', () {
+    test('setBearerToken 自动注入并移除 Authorization 请求头', () async {
+      final ({FunreadApi api, FakeAdapter adapter}) t = build(
+        (RequestOptions options) => const FakeResponse(<String, dynamic>{
+          'authenticated': true,
+          'username': 'alice',
+        }),
+      );
+
+      t.api.setBearerToken('tok_secret');
+      await t.api.auth.me();
+      expect(
+        t.adapter.lastRequest.headers['Authorization'],
+        'Bearer tok_secret',
+      );
+
+      t.api.setBearerToken(null);
+      await t.api.auth.me();
+      expect(
+        t.adapter.lastRequest.headers.containsKey('Authorization'),
+        isFalse,
+      );
+    });
+
+    test('issueToken 走 POST /api/v1/auth/tokens/issue 并解析 id 与 token',
+        () async {
+      final ({FunreadApi api, FakeAdapter adapter}) t = build(
+        (RequestOptions options) => const FakeResponse(
+          <String, dynamic>{
+            'id': 42,
+            'device_name': 'FunRead linux',
+            'token': 'fr_dev_abc',
+          },
+          statusCode: 201,
+        ),
+      );
+
+      final DeviceTokenCreated created = await t.api.auth.issueToken(
+        'alice',
+        'secret',
+        deviceName: 'FunRead linux',
+      );
+      expect(t.adapter.lastRequest.uri.path, '/api/v1/auth/tokens/issue');
+      expect(t.adapter.lastRequest.method, 'POST');
+      expect(created.id, 42);
+      expect(created.token, 'fr_dev_abc');
+    });
+
+    test('logout 带 tokenId 时吊销设备凭据并清空 Bearer Token', () async {
+      final ({FunreadApi api, FakeAdapter adapter}) t = build(
+        (RequestOptions options) => const FakeResponse(null, statusCode: 204),
+      );
+      t.api.setBearerToken('fr_dev_abc');
+
+      await t.api.auth.logout(tokenId: 42);
+      expect(t.adapter.lastRequest.uri.path, '/api/v1/auth/tokens/42');
+      expect(t.adapter.lastRequest.method, 'DELETE');
+      expect(t.api.bearerToken, isNull);
+    });
+
+    test('logout 无 tokenId 时 204 没有 body，不该当成解析失败', () async {
       final ({FunreadApi api, FakeAdapter adapter}) t = build(
         (RequestOptions options) => const FakeResponse(null, statusCode: 204),
       );

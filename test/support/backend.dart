@@ -3,10 +3,6 @@ import 'package:funread_client/src/api/funread_api.dart';
 
 import 'fake_adapter.dart';
 
-/// 凭证层的空实现。真实的那个在原生端会去问 path_provider，
-/// 而平台通道在测试里要么抛 MissingPluginException、要么根本回不来。
-Future<void> noCredentials(Dio dio) async {}
-
 /// 一个假后端：覆盖阅读链路上用到的全部端点。
 ///
 /// 用它而不是给每个测试手搓一个 responder：这条链有五个端点，少接一个的表现
@@ -79,7 +75,6 @@ class FakeBackend {
   late final FunreadApi api = FunreadApi(
     baseUrl: 'http://nas.test:18811',
     dio: Dio()..httpClientAdapter = adapter,
-    installCredentials: noCredentials,
   );
 
   /// 打到某个路径的全部请求，按时间顺序。
