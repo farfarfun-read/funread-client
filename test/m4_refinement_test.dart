@@ -396,8 +396,8 @@ void main() {
       expect(services.theme.config.dayAccent, const Color(0xFF11AA22));
 
       // 保存当前配色为命名主题预设
-      await tester.scrollUntilVisible(find.text('保存当前为预设'), 200);
-      await tester.tap(find.text('保存当前为预设'));
+      await tester.scrollUntilVisible(find.text('保存当前配色'), 200);
+      await tester.tap(find.text('保存当前配色'));
       await settle(tester);
       await tester.enterText(find.byType(TextField), '翠竹绿');
       await tester.tap(find.text('保存'));
@@ -437,6 +437,9 @@ void main() {
       addTearDown(services.dispose);
 
       await tester.pumpWidget(wrap(services, const ReadRecordScreen()));
+      await settle(tester);
+
+      await tester.drag(find.byType(ListView), const Offset(0, -260));
       await settle(tester);
 
       expect(find.text('凡人修仙传'), findsOneWidget);
