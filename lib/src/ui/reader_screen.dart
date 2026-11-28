@@ -490,80 +490,12 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
 
   Future<void> _searchInChapter() async {
     final ReaderController reader = _reader!;
-    final TextEditingController queryCtrl = TextEditingController();
-    List<ChapterParagraph> matches = const <ChapterParagraph>[];
     final ChapterParagraph? picked = await showDialog<ChapterParagraph>(
       context: context,
-      builder: (BuildContext dialogContext) {
-        return StatefulBuilder(
-          builder: (BuildContext ctx, StateSetter setLocal) {
-            return AlertDialog(
-              title: const Text('搜索本章正文'),
-              content: SizedBox(
-                width: 360,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: <Widget>[
-                    TextField(
-                      controller: queryCtrl,
-                      autofocus: true,
-                      decoration: const InputDecoration(
-                        hintText: '输入关键词',
-                        prefixIcon: Icon(Icons.search, size: 18),
-                      ),
-                      onChanged: (String value) {
-                        final String needle = value.trim().toLowerCase();
-                        setLocal(() {
-                          matches = needle.isEmpty
-                              ? const <ChapterParagraph>[]
-                              : <ChapterParagraph>[
-                                  for (final ChapterParagraph p
-                                      in reader.paragraphs)
-                                    if (p.text.toLowerCase().contains(needle))
-                                      p,
-                                ];
-                        });
-                      },
-                    ),
-                    const SizedBox(height: 10),
-                    SizedBox(
-                      height: 200,
-                      child: matches.isEmpty
-                          ? const Center(child: Text('输入关键词查找匹配段落'))
-                          : ListView.separated(
-                              itemCount: matches.length,
-                              separatorBuilder: (BuildContext _, int _) =>
-                                  const Divider(),
-                              itemBuilder: (BuildContext _, int index) {
-                                final ChapterParagraph hit = matches[index];
-                                return ListTile(
-                                  dense: true,
-                                  title: Text(
-                                    hit.text,
-                                    maxLines: 2,
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                  onTap: () => Navigator.of(dialogContext)
-                                      .pop<ChapterParagraph>(hit),
-                                );
-                              },
-                            ),
-                    ),
-                  ],
-                ),
-              ),
-              actions: <Widget>[
-                TextButton(
-                  onPressed: () => Navigator.of(dialogContext).pop(),
-                  child: const Text('关闭'),
-                ),
-              ],
-            );
-          },
-        );
-      },
+      builder: (BuildContext dialogContext) => _SearchInChapterDialog(
+        paragraphs: reader.paragraphs,
+      ),
     );
-    queryCtrl.dispose();
     if (picked != null && mounted) {
       _jumpToChar(picked.start);
     }
@@ -1577,6 +1509,89 @@ class _ExactPagedChapterViewState extends State<_ExactPagedChapterView> {
           ),
         );
       },
+    );
+  }
+}
+
+class _SearchInChapterDialog extends StatefulWidget {
+  const _SearchInChapterDialog({required this.paragraphs});
+
+  final List<ChapterParagraph> paragraphs;
+
+  @override
+  State<_SearchInChapterDialog> createState() => _SearchInChapterDialogState();
+}
+
+class _SearchInChapterDialogState extends State<_SearchInChapterDialog> {
+  final TextEditingController _queryCtrl = TextEditingController();
+  List<ChapterParagraph> _matches = const <ChapterParagraph>[];
+
+  @override
+  void dispose() {
+    _queryCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('搜索本章正文'),
+      content: SizedBox(
+        width: 340,
+        height: 256,
+        child: Column(
+          children: <Widget>[
+            TextField(
+              controller: _queryCtrl,
+              autofocus: true,
+              decoration: const InputDecoration(
+                hintText: '输入关键词',
+                prefixIcon: Icon(Icons.search, size: 18),
+              ),
+              onChanged: (String value) {
+                final String needle = value.trim().toLowerCase();
+                setState(() {
+                  _matches = needle.isEmpty
+                      ? const <ChapterParagraph>[]
+                      : <ChapterParagraph>[
+                          for (final ChapterParagraph p in widget.paragraphs)
+                            if (p.text.toLowerCase().contains(needle)) p,
+                        ];
+                });
+              },
+            ),
+            const SizedBox(height: 10),
+            Expanded(
+              child: _matches.isEmpty
+                  ? const Center(child: Text('输入关键词查找匹配段落'))
+                  : ListView.separated(
+                      itemCount: _matches.length,
+                      separatorBuilder: (BuildContext _, int _) =>
+                          const Divider(),
+                      itemBuilder: (BuildContext _, int index) {
+                        final ChapterParagraph hit = _matches[index];
+                        return ListTile(
+                          dense: true,
+                          title: Text(
+                            hit.text,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          onTap: () => Navigator.of(context)
+                              .pop<ChapterParagraph>(hit),
+                        );
+                      },
+                    ),
+            ),
+          ],
+        ),
+      ),
+      actions: <Widget>[
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('关闭'),
+        ),
+      ],
     );
   }
 }

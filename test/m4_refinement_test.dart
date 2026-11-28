@@ -280,10 +280,10 @@ void main() {
                 <String, dynamic>{
                   'url_id': 2,
                   'source_name': '源B',
-                  'name': '异界诡秘外传',
-                  'author': '路人',
+                  'name': '斗破苍穹',
+                  'author': '天蚕土豆',
                   'book_url': 'http://s.test/fuzzy',
-                  'intro': '模糊匹配书籍',
+                  'intro': '模糊推荐书籍',
                 },
               ],
             });
@@ -305,12 +305,12 @@ void main() {
 
       expect(await mem.loadSearchHistory(), <String>['诡秘']);
       expect(find.text('诡秘'), findsWidgets);
-      expect(find.text('异界诡秘外传'), findsOneWidget);
+      expect(find.text('斗破苍穹'), findsOneWidget);
 
-      // 开启精准匹配，过滤掉「异界诡秘外传」
+      // 开启精准匹配，过滤掉书名/作者不含「诡秘」的「斗破苍穹」
       await tester.tap(find.text('精准匹配'));
       await settle(tester);
-      expect(find.text('异界诡秘外传'), findsNothing);
+      expect(find.text('斗破苍穹'), findsNothing);
     });
   });
 

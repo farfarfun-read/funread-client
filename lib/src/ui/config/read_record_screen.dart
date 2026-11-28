@@ -214,7 +214,7 @@ class _ReadRecordScreenState extends State<ReadRecordScreen> {
                               Center(
                                 child: ConstrainedBox(
                                   constraints:
-                                      const BoxConstraints(maxWidth: 320),
+                                      const BoxConstraints(maxWidth: 260),
                                   child: MonthHeatMap(
                                     year: _year,
                                     month: _month,
@@ -242,7 +242,7 @@ class _ReadRecordScreenState extends State<ReadRecordScreen> {
                           ),
                         ),
                       ),
-                      const SizedBox(height: DesignTokens.spacingLg),
+                      const SizedBox(height: DesignTokens.spacingMd),
                       Row(
                         children: <Widget>[
                           Expanded(
@@ -256,13 +256,36 @@ class _ReadRecordScreenState extends State<ReadRecordScreen> {
                             ),
                           ),
                           SizedBox(
-                            width: 160,
+                            width: 168,
+                            height: 36,
                             child: TextField(
                               controller: _query,
                               onChanged: (_) => setState(() {}),
-                              decoration: const InputDecoration(
+                              style: const TextStyle(fontSize: 13),
+                              decoration: InputDecoration(
                                 hintText: '筛选书名',
-                                prefixIcon: Icon(Icons.search, size: 16),
+                                isDense: true,
+                                contentPadding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 6,
+                                ),
+                                prefixIcon: const Icon(Icons.search, size: 16),
+                                prefixIconConstraints: const BoxConstraints(
+                                  minWidth: 32,
+                                  minHeight: 32,
+                                ),
+                                suffixIcon: _query.text.isNotEmpty
+                                    ? IconButton(
+                                        padding: EdgeInsets.zero,
+                                        constraints: const BoxConstraints(
+                                          minWidth: 28,
+                                          minHeight: 28,
+                                        ),
+                                        icon: const Icon(Icons.close, size: 15),
+                                        onPressed: () =>
+                                            setState(() => _query.clear()),
+                                      )
+                                    : null,
                               ),
                             ),
                           ),

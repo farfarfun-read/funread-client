@@ -77,166 +77,27 @@ class _ThemeConfigScreenState extends State<ThemeConfigScreen> {
     required Color initial,
     required ValueChanged<Color> onPicked,
   }) async {
-    int r = (initial.r * 255).round().clamp(0, 255);
-    int g = (initial.g * 255).round().clamp(0, 255);
-    int b = (initial.b * 255).round().clamp(0, 255);
-    String hexOf(int rv, int gv, int bv) =>
-        '#${rv.toRadixString(16).padLeft(2, '0')}'
-                '${gv.toRadixString(16).padLeft(2, '0')}'
-                '${bv.toRadixString(16).padLeft(2, '0')}'
-            .toUpperCase();
-    final TextEditingController hexCtrl =
-        TextEditingController(text: hexOf(r, g, b));
-
     final Color? picked = await showDialog<Color>(
       context: context,
-      builder: (BuildContext dialogContext) {
-        return StatefulBuilder(
-          builder: (BuildContext ctx, StateSetter setLocal) {
-            final Color preview = Color.fromARGB(255, r, g, b);
-            final bool light = preview.computeLuminance() >= 0.5;
-            return AlertDialog(
-              title: Text(title),
-              content: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: <Widget>[
-                    Container(
-                      height: 52,
-                      width: double.infinity,
-                      alignment: Alignment.center,
-                      decoration: BoxDecoration(
-                        color: preview,
-                        borderRadius: DesignTokens.borderRadiusDefault,
-                        border: Border.all(color: Colors.grey.shade400),
-                      ),
-                      child: Text(
-                        hexOf(r, g, b),
-                        style: TextStyle(
-                          color: light ? Colors.black : Colors.white,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    TextField(
-                      controller: hexCtrl,
-                      decoration: const InputDecoration(
-                        labelText: 'HEX 颜色（如 #165DFF）',
-                      ),
-                      onSubmitted: (String val) {
-                        final String clean = val.trim().replaceFirst('#', '');
-                        if (clean.length == 6) {
-                          final int? parsed = int.tryParse(clean, radix: 16);
-                          if (parsed != null) {
-                            setLocal(() {
-                              r = (parsed >> 16) & 0xFF;
-                              g = (parsed >> 8) & 0xFF;
-                              b = parsed & 0xFF;
-                            });
-                          }
-                        }
-                      },
-                    ),
-                    _rgbSlider('R', r, Colors.red, (int v) {
-                      setLocal(() {
-                        r = v;
-                        hexCtrl.text = hexOf(r, g, b);
-                      });
-                    }),
-                    _rgbSlider('G', g, Colors.green, (int v) {
-                      setLocal(() {
-                        g = v;
-                        hexCtrl.text = hexOf(r, g, b);
-                      });
-                    }),
-                    _rgbSlider('B', b, Colors.blue, (int v) {
-                      setLocal(() {
-                        b = v;
-                        hexCtrl.text = hexOf(r, g, b);
-                      });
-                    }),
-                  ],
-                ),
-              ),
-              actions: <Widget>[
-                TextButton(
-                  onPressed: () => Navigator.of(dialogContext).pop(),
-                  child: const Text('取消'),
-                ),
-                FilledButton(
-                  onPressed: () => Navigator.of(dialogContext)
-                      .pop<Color>(Color.fromARGB(255, r, g, b)),
-                  child: const Text('应用'),
-                ),
-              ],
-            );
-          },
-        );
-      },
+      builder: (BuildContext dialogContext) => _RgbHexColorPickerDialog(
+        title: title,
+        initial: initial,
+      ),
     );
-    hexCtrl.dispose();
     if (picked != null) onPicked(picked);
   }
 
-  Widget _rgbSlider(
-    String label,
-    int value,
-    Color color,
-    ValueChanged<int> onChanged,
-  ) {
-    return Row(
-      children: <Widget>[
-        SizedBox(
-          width: 20,
-          child: Text(label, style: TextStyle(color: color)),
-        ),
-        Expanded(
-          child: Slider(
-            value: value.toDouble(),
-            min: 0,
-            max: 255,
-            activeColor: color,
-            onChanged: (double v) => onChanged(v.round()),
-          ),
-        ),
-        SizedBox(
-          width: 32,
-          child: Text('$value', textAlign: TextAlign.end),
-        ),
-      ],
-    );
-  }
-
   Future<void> _saveCurrentAsPreset(AppThemeConfig config) async {
-    final TextEditingController ctrl = TextEditingController();
-    final bool? ok = await showDialog<bool>(
+    final String? name = await showDialog<String>(
       context: context,
-      builder: (BuildContext dialogContext) => AlertDialog(
-        title: const Text('保存为自定义主题'),
-        content: TextField(
-          controller: ctrl,
-          autofocus: true,
-          decoration: const InputDecoration(
-            labelText: '主题名称',
-            hintText: '例如：护眼米白 / 深海蓝',
-          ),
-        ),
-        actions: <Widget>[
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: const Text('保存'),
-          ),
-        ],
+      builder: (BuildContext dialogContext) => const _SingleTextDialog(
+        title: '保存为自定义主题',
+        labelText: '主题名称',
+        hintText: '例如：护眼米白 / 深海蓝',
+        confirmLabel: '保存',
       ),
     );
-    final String name = ctrl.text.trim();
-    ctrl.dispose();
-    if (ok != true || name.isEmpty || !mounted) return;
+    if (name == null || name.isEmpty || !mounted) return;
     setState(() {
       _presets = <({String name, AppThemeConfig config})>[
         ..._presets,
@@ -247,31 +108,16 @@ class _ThemeConfigScreenState extends State<ThemeConfigScreen> {
   }
 
   Future<void> _importThemeJson(ThemeController theme) async {
-    final TextEditingController ctrl = TextEditingController();
-    final bool? ok = await showDialog<bool>(
+    final String? raw = await showDialog<String>(
       context: context,
-      builder: (BuildContext dialogContext) => AlertDialog(
-        title: const Text('导入主题 JSON'),
-        content: TextField(
-          controller: ctrl,
-          maxLines: 5,
-          decoration: const InputDecoration(hintText: '粘贴导出的主题 JSON'),
-        ),
-        actions: <Widget>[
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: const Text('应用'),
-          ),
-        ],
+      builder: (BuildContext dialogContext) => const _SingleTextDialog(
+        title: '导入主题 JSON',
+        hintText: '粘贴导出的主题 JSON',
+        confirmLabel: '应用',
+        maxLines: 5,
       ),
     );
-    final String raw = ctrl.text.trim();
-    ctrl.dispose();
-    if (ok != true || raw.isEmpty || !mounted) return;
+    if (raw == null || raw.isEmpty || !mounted) return;
     try {
       final AppThemeConfig parsed = AppThemeConfig.fromJson(asMap(jsonDecode(raw)));
       await theme.update(parsed);
@@ -684,6 +530,215 @@ class _ColorSwatchChip extends StatelessWidget {
       ),
       label: Text(label),
       onPressed: onTap,
+    );
+  }
+}
+
+class _RgbHexColorPickerDialog extends StatefulWidget {
+  const _RgbHexColorPickerDialog({
+    required this.title,
+    required this.initial,
+  });
+
+  final String title;
+  final Color initial;
+
+  @override
+  State<_RgbHexColorPickerDialog> createState() =>
+      _RgbHexColorPickerDialogState();
+}
+
+class _RgbHexColorPickerDialogState extends State<_RgbHexColorPickerDialog> {
+  late int _r;
+  late int _g;
+  late int _b;
+  late final TextEditingController _hexCtrl;
+
+  static String _hexOf(int rv, int gv, int bv) =>
+      '#${rv.toRadixString(16).padLeft(2, '0')}'
+              '${gv.toRadixString(16).padLeft(2, '0')}'
+              '${bv.toRadixString(16).padLeft(2, '0')}'
+          .toUpperCase();
+
+  @override
+  void initState() {
+    super.initState();
+    _r = (widget.initial.r * 255).round().clamp(0, 255);
+    _g = (widget.initial.g * 255).round().clamp(0, 255);
+    _b = (widget.initial.b * 255).round().clamp(0, 255);
+    _hexCtrl = TextEditingController(text: _hexOf(_r, _g, _b));
+  }
+
+  @override
+  void dispose() {
+    _hexCtrl.dispose();
+    super.dispose();
+  }
+
+  void _applyHexInput(String val) {
+    final String clean = val.trim().replaceFirst('#', '');
+    if (clean.length != 6) return;
+    final int? parsed = int.tryParse(clean, radix: 16);
+    if (parsed == null) return;
+    setState(() {
+      _r = (parsed >> 16) & 0xFF;
+      _g = (parsed >> 8) & 0xFF;
+      _b = parsed & 0xFF;
+    });
+  }
+
+  Widget _rgbSlider(
+    String label,
+    int value,
+    Color color,
+    ValueChanged<int> onChanged,
+  ) {
+    return Row(
+      children: <Widget>[
+        SizedBox(
+          width: 20,
+          child: Text(label, style: TextStyle(color: color)),
+        ),
+        Expanded(
+          child: Slider(
+            value: value.toDouble(),
+            min: 0,
+            max: 255,
+            activeColor: color,
+            onChanged: (double v) => onChanged(v.round()),
+          ),
+        ),
+        SizedBox(
+          width: 32,
+          child: Text('$value', textAlign: TextAlign.end),
+        ),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final Color preview = Color.fromARGB(255, _r, _g, _b);
+    final bool light = preview.computeLuminance() >= 0.5;
+    return AlertDialog(
+      title: Text(widget.title),
+      content: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            Container(
+              height: 52,
+              width: double.infinity,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: preview,
+                borderRadius: DesignTokens.borderRadiusDefault,
+                border: Border.all(color: Colors.grey.shade400),
+              ),
+              child: Text(
+                _hexOf(_r, _g, _b),
+                style: TextStyle(
+                  color: light ? Colors.black : Colors.white,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _hexCtrl,
+              decoration: const InputDecoration(
+                labelText: 'HEX 颜色（如 #165DFF）',
+              ),
+              onChanged: _applyHexInput,
+              onSubmitted: _applyHexInput,
+            ),
+            _rgbSlider('R', _r, Colors.red, (int v) {
+              setState(() {
+                _r = v;
+                _hexCtrl.text = _hexOf(_r, _g, _b);
+              });
+            }),
+            _rgbSlider('G', _g, Colors.green, (int v) {
+              setState(() {
+                _g = v;
+                _hexCtrl.text = _hexOf(_r, _g, _b);
+              });
+            }),
+            _rgbSlider('B', _b, Colors.blue, (int v) {
+              setState(() {
+                _b = v;
+                _hexCtrl.text = _hexOf(_r, _g, _b);
+              });
+            }),
+          ],
+        ),
+      ),
+      actions: <Widget>[
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('取消'),
+        ),
+        FilledButton(
+          onPressed: () =>
+              Navigator.of(context).pop<Color>(Color.fromARGB(255, _r, _g, _b)),
+          child: const Text('应用'),
+        ),
+      ],
+    );
+  }
+}
+
+class _SingleTextDialog extends StatefulWidget {
+  const _SingleTextDialog({
+    required this.title,
+    required this.confirmLabel,
+    this.labelText,
+    this.hintText,
+    this.maxLines = 1,
+  });
+
+  final String title;
+  final String confirmLabel;
+  final String? labelText;
+  final String? hintText;
+  final int maxLines;
+
+  @override
+  State<_SingleTextDialog> createState() => _SingleTextDialogState();
+}
+
+class _SingleTextDialogState extends State<_SingleTextDialog> {
+  final TextEditingController _ctrl = TextEditingController();
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text(widget.title),
+      content: TextField(
+        controller: _ctrl,
+        autofocus: true,
+        maxLines: widget.maxLines,
+        decoration: InputDecoration(
+          labelText: widget.labelText,
+          hintText: widget.hintText,
+        ),
+      ),
+      actions: <Widget>[
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('取消'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.of(context).pop<String>(_ctrl.text.trim()),
+          child: Text(widget.confirmLabel),
+        ),
+      ],
     );
   }
 }
