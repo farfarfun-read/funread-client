@@ -10,6 +10,7 @@ import 'package:funread_client/src/state/book_detail_controller.dart';
 import 'package:funread_client/src/state/reader_controller.dart';
 import 'package:funread_client/src/state/source_switch_controller.dart';
 import 'package:funread_client/src/ui/book_detail_screen.dart';
+import 'package:funread_client/src/ui/reader_screen.dart';
 
 import 'support/backend.dart';
 
@@ -407,7 +408,12 @@ void main() {
       await drain(tester);
       expect(find.text('1 / 3'), findsOneWidget);
 
-      await tester.tap(find.byTooltip('换源'));
+      await tester.tap(
+        find.descendant(
+          of: find.byType(ReaderScreen),
+          matching: find.byTooltip('换源'),
+        ),
+      );
       await drain(tester);
       // 近似匹配那一组要有标题说明作者为什么不一样，而且候选本身在列表里。
       expect(find.textContaining('作者写法不同'), findsOneWidget);
@@ -434,7 +440,12 @@ void main() {
       await drain(tester);
       await tester.tap(find.text('第 1 章'));
       await drain(tester);
-      await tester.tap(find.byTooltip('换源'));
+      await tester.tap(
+        find.descendant(
+          of: find.byType(ReaderScreen),
+          matching: find.byTooltip('换源'),
+        ),
+      );
       await drain(tester);
       await tester.tap(find.text('另一个源'));
       await drain(tester);
