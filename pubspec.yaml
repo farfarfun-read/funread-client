@@ -20,6 +20,10 @@ dependencies:
   # 1:1 渲染从 funread-app 矢量 XML 转换而来的 106 枚 SVG 图标。
   flutter_svg: ^2.0.17
 
+  # 单本小说本地离线缓存（原生 5 端走应用支持目录文件存储，Web 端走 IndexedDB）。
+  path_provider: ^2.1.5
+  idb_shim: ^2.6.0
+
 dev_dependencies:
   flutter_test:
     sdk: flutter

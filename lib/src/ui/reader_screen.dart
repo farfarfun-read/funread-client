@@ -12,6 +12,7 @@ import 'chapter_layout.dart';
 import 'reader_palette.dart';
 import 'reader_settings_sheet.dart';
 import 'source_switch_sheet.dart';
+import 'toc/toc_screen.dart';
 
 /// 正文阅读页。滚动式，字号 / 行距 / 页边距 / 主题可调。
 ///
@@ -90,8 +91,10 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
   void didChangeDependencies() {
     super.didChangeDependencies();
     if (_reader != null) return;
+    final AppServices services = AppScope.of(context);
     final ReaderController reader = ReaderController(
-      api: AppScope.of(context).api,
+      api: services.api,
+      offline: services.offline,
       ref: widget.bookRef,
       info: widget.info,
       chapters: widget.chapters,
@@ -99,7 +102,7 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
       charOffset: widget.charOffset,
       onShelf: widget.onShelf,
     );
-    final ReaderSettingsController settings = AppScope.of(context).readerSettings;
+    final ReaderSettingsController settings = services.readerSettings;
     _reader = reader;
     _settings = settings;
     _repaint = Listenable.merge(<Listenable>[reader, settings]);
@@ -336,18 +339,108 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
     if ((openToc ?? false) && mounted) _openToc();
   }
 
-  /// 排版设置面板。
   void _openSettings() {
     final ReaderSettingsController settings = _settings!;
     unawaited(
       showModalBottomSheet<void>(
         context: context,
         showDragHandle: true,
-        // 面板用当前阅读主题的底色：夜间模式下弹出一张白纸是会晃眼的。
         backgroundColor: ReaderPalette.of(settings.value.theme).background,
         builder: (BuildContext context) =>
             ReaderSettingsSheet(controller: settings),
       ),
+    );
+  }
+
+  Future<void> _addBookmark() async {
+    final ReaderController reader = _reader!;
+    final Chapter? chapter = reader.current;
+    if (chapter == null) return;
+    final String excerpt = reader.paragraphs.isNotEmpty
+        ? reader.paragraphs.first.text
+        : '';
+    final TextEditingController noteCtrl = TextEditingController();
+    final bool? ok = await showDialog<bool>(
+      context: context,
+      builder: (BuildContext dialogContext) => AlertDialog(
+        title: const Text('添加书签'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Text(
+              chapter.name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontWeight: FontWeight.w500),
+            ),
+            const SizedBox(height: 8),
+            TextField(
+              controller: noteCtrl,
+              maxLines: 3,
+              decoration: const InputDecoration(
+                labelText: '笔记（可选）',
+                hintText: '记录阅读批注…',
+              ),
+            ),
+          ],
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('保存'),
+          ),
+        ],
+      ),
+    );
+    final String note = noteCtrl.text.trim();
+    noteCtrl.dispose();
+    if (ok != true || !mounted) return;
+    try {
+      await AppScope.of(context).api.features.createBookmark(
+            bookKey: reader.ref.bookKey,
+            bookName:
+                reader.info.name.isEmpty ? reader.ref.name : reader.info.name,
+            bookAuthor: reader.info.author.isEmpty
+                ? reader.ref.author
+                : reader.info.author,
+            chapterIndex: chapter.index,
+            chapterName: chapter.name,
+            charOffset: _lastCharOffset,
+            bookText: excerpt.length > 200 ? excerpt.substring(0, 200) : excerpt,
+            content: note,
+          );
+      _say('已添加书签');
+    } catch (error) {
+      _say('添加书签失败：$error');
+    }
+  }
+
+  void _openFullTocAndBookmarks() {
+    final ReaderController reader = _reader!;
+    if (reader.chapters.isEmpty) return;
+    unawaited(
+      Navigator.of(context)
+          .push<int>(
+        MaterialPageRoute<int>(
+          builder: (BuildContext context) => TocScreen(
+            bookKey: reader.ref.bookKey,
+            bookName:
+                reader.info.name.isEmpty ? reader.ref.name : reader.info.name,
+            chapters: reader.chapters,
+            currentPosition: reader.position,
+          ),
+        ),
+      )
+          .then((int? picked) {
+        if (picked != null && mounted) {
+          unawaited(_go(() => reader.goTo(picked)));
+        }
+      }),
     );
   }
 
@@ -398,14 +491,15 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
             ? content.title
             : (chapter?.name ?? reader.info.name);
         return CallbackShortcuts(
-          // 桌面上这是**主要**翻章方式：那里没有边缘手势。
           bindings: <ShortcutActivator, VoidCallback>{
             const SingleActivator(LogicalKeyboardKey.arrowLeft): () =>
                 unawaited(_go(reader.prev)),
             const SingleActivator(LogicalKeyboardKey.arrowRight): () =>
                 unawaited(_go(reader.next)),
-            // 上下 / PageUp / PageDown 不拦：滚动式阅读里浏览器和
-            // Scrollable 自己的默认行为就是对的。
+            const SingleActivator(LogicalKeyboardKey.pageUp): () =>
+                unawaited(_go(reader.prev)),
+            const SingleActivator(LogicalKeyboardKey.pageDown): () =>
+                unawaited(_go(reader.next)),
           },
           child: Focus(
             autofocus: true,
@@ -414,13 +508,34 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
               appBar: AppBar(
                 backgroundColor: palette.background,
                 foregroundColor: palette.text,
-                // 不要 M3 的 scrolledUnder 着色：正文滚到标题栏下面时
-                // 染一层主题色，和阅读底色就对不上了。
                 scrolledUnderElevation: 0,
-                title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
+                title: Row(
+                  children: <Widget>[
+                    Expanded(
+                      child: Text(
+                        title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    if (reader.fromLocalCache)
+                      Padding(
+                        padding: const EdgeInsets.only(left: 6),
+                        child: Text(
+                          '离线',
+                          style: TextStyle(color: palette.muted, fontSize: 11),
+                        ),
+                      ),
+                  ],
+                ),
                 actions: <Widget>[
-                  // 试读（书不在书架）时禁用：后端要靠书架记录恢复书名才能
-                  // 跨源搜索，让人点出一个 404 不是解释。长按看原因。
+                  IconButton(
+                    tooltip: '加书签',
+                    onPressed: reader.current == null
+                        ? null
+                        : () => unawaited(_addBookmark()),
+                    icon: const Icon(Icons.bookmark_add_outlined),
+                  ),
                   IconButton(
                     tooltip: reader.onShelf ? '换源' : '换源需要先把这本书加入书架',
                     onPressed: reader.onShelf
@@ -584,6 +699,27 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
           spacing: spacing,
           scaler: scaler,
         );
+        if (settings.pageMode != ReaderPageMode.scroll) {
+          return _PagedChapterView(
+            key: ValueKey<String>(
+              'paged_${_reader!.revision}_${settings.pageMode.name}_${width.round()}',
+            ),
+            layout: layout,
+            pageHeight: math.max(120, constraints.maxHeight - 72),
+            sidePadding: side,
+            spacing: spacing,
+            style: style,
+            scaler: scaler,
+            palette: palette,
+            pageMode: settings.pageMode,
+            onCharOffset: (int offset) {
+              _lastCharOffset = offset;
+              _reader?.onOffsetChanged(offset);
+            },
+            onPrevChapter: () => unawaited(_go(_reader!.prev)),
+            onNextChapter: () => unawaited(_go(_reader!.next)),
+          );
+        }
         return GestureDetector(
           // translucent：正文本身不吃点击，但整片区域都要能收到。
           behavior: HitTestBehavior.translucent,
@@ -699,9 +835,13 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
                     reader.hasPrev ? () => unawaited(_go(reader.prev)) : null,
                 child: const Text('上一章'),
               ),
-              Text(
-                '${reader.position + 1} / ${reader.chapters.length}',
-                style: TextStyle(color: palette.muted, fontSize: 12),
+              TextButton(
+                style: buttonStyle,
+                onPressed: _openFullTocAndBookmarks,
+                child: Text(
+                  '${reader.position + 1} / ${reader.chapters.length}',
+                  style: TextStyle(color: palette.muted, fontSize: 12),
+                ),
               ),
               TextButton(
                 style: buttonStyle,
@@ -829,6 +969,169 @@ class _TocSheetState extends State<_TocSheet> {
           );
         },
       ),
+    );
+  }
+}
+
+/// 分页阅读视图（支持滑动 / 覆盖 / 无动画三种翻页模式，按实测段高分页）。
+class _PagedChapterView extends StatefulWidget {
+  const _PagedChapterView({
+    required this.layout,
+    required this.pageHeight,
+    required this.sidePadding,
+    required this.spacing,
+    required this.style,
+    required this.scaler,
+    required this.palette,
+    required this.pageMode,
+    required this.onCharOffset,
+    required this.onPrevChapter,
+    required this.onNextChapter,
+    super.key,
+  });
+
+  final ChapterLayout layout;
+  final double pageHeight;
+  final double sidePadding;
+  final double spacing;
+  final TextStyle style;
+  final TextScaler scaler;
+  final ReaderPalette palette;
+  final ReaderPageMode pageMode;
+  final ValueChanged<int> onCharOffset;
+  final VoidCallback onPrevChapter;
+  final VoidCallback onNextChapter;
+
+  @override
+  State<_PagedChapterView> createState() => _PagedChapterViewState();
+}
+
+class _PagedChapterViewState extends State<_PagedChapterView> {
+  late final List<List<ChapterParagraph>> _pages = _paginate();
+  late final PageController _pageController = PageController();
+  int _currentPage = 0;
+
+  List<List<ChapterParagraph>> _paginate() {
+    final List<List<ChapterParagraph>> pages = <List<ChapterParagraph>>[];
+    List<ChapterParagraph> current = <ChapterParagraph>[];
+    double usedHeight = 0;
+    for (int i = 0; i < widget.layout.length; i++) {
+      final double extent = widget.layout.extentOf(i);
+      if (current.isNotEmpty && usedHeight + extent > widget.pageHeight) {
+        pages.add(current);
+        current = <ChapterParagraph>[];
+        usedHeight = 0;
+      }
+      current.add(widget.layout.paragraphs[i]);
+      usedHeight += extent;
+    }
+    if (current.isNotEmpty) pages.add(current);
+    return pages.isEmpty ? <List<ChapterParagraph>>[<ChapterParagraph>[]] : pages;
+  }
+
+  @override
+  void dispose() {
+    _pageController.dispose();
+    super.dispose();
+  }
+
+  void _turnPage(int delta) {
+    final int next = _currentPage + delta;
+    if (next < 0) {
+      widget.onPrevChapter();
+      return;
+    }
+    if (next >= _pages.length) {
+      widget.onNextChapter();
+      return;
+    }
+    if (widget.pageMode == ReaderPageMode.pagedNone) {
+      _pageController.jumpToPage(next);
+    } else {
+      unawaited(
+        _pageController.animateToPage(
+          next,
+          duration: const Duration(milliseconds: 220),
+          curve: Curves.easeOutCubic,
+        ),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (BuildContext context, BoxConstraints constraints) {
+        return GestureDetector(
+          behavior: HitTestBehavior.translucent,
+          onTapUp: (TapUpDetails details) {
+            final double x = details.localPosition.dx;
+            if (x < constraints.maxWidth * 0.3) {
+              _turnPage(-1);
+            } else if (x > constraints.maxWidth * 0.7) {
+              _turnPage(1);
+            }
+          },
+          child: Column(
+            children: <Widget>[
+              Expanded(
+                child: PageView.builder(
+                  controller: _pageController,
+                  physics: widget.pageMode == ReaderPageMode.pagedNone
+                      ? const NeverScrollableScrollPhysics()
+                      : const PageScrollPhysics(),
+                  itemCount: _pages.length,
+                  onPageChanged: (int page) {
+                    setState(() => _currentPage = page);
+                    final List<ChapterParagraph> items = _pages[page];
+                    if (items.isNotEmpty) {
+                      widget.onCharOffset(items.first.start);
+                    }
+                  },
+                  itemBuilder: (BuildContext context, int pageIndex) {
+                    final List<ChapterParagraph> items = _pages[pageIndex];
+                    return Container(
+                      color: widget.palette.background,
+                      padding: EdgeInsets.fromLTRB(
+                        widget.sidePadding,
+                        16,
+                        widget.sidePadding,
+                        12,
+                      ),
+                      child: SingleChildScrollView(
+                        physics: const NeverScrollableScrollPhysics(),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: <Widget>[
+                            for (final ChapterParagraph p in items)
+                              Padding(
+                                padding: EdgeInsets.only(bottom: widget.spacing),
+                                child: Text(
+                                  p.text,
+                                  textAlign: TextAlign.justify,
+                                  textScaler: widget.scaler,
+                                  textHeightBehavior: const TextHeightBehavior(),
+                                  style: widget.style,
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.only(bottom: 4),
+                child: Text(
+                  '第 ${_currentPage + 1} / ${_pages.length} 页',
+                  style: TextStyle(color: widget.palette.muted, fontSize: 11),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 }

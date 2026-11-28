@@ -1,6 +1,8 @@
 import 'package:flutter/widgets.dart';
 
 import 'api/funread_api.dart';
+import 'offline/offline_download_controller.dart';
+import 'offline/offline_store.dart';
 import 'state/auth_controller.dart';
 import 'state/reader_settings_controller.dart';
 import 'state/theme_controller.dart';
@@ -12,8 +14,15 @@ class AppServices {
     required this.auth,
     ReaderSettingsController? readerSettings,
     ThemeController? theme,
+    OfflineBookStore? offlineStore,
+    OfflineDownloadController? offline,
   })  : readerSettings = readerSettings ?? ReaderSettingsController(),
-        theme = theme ?? ThemeController();
+        theme = theme ?? ThemeController(),
+        offline = offline ??
+            OfflineDownloadController(
+              api: api,
+              store: offlineStore ?? createOfflineBookStore(),
+            );
 
   factory AppServices.create({String? baseUrl}) {
     final FunreadApi api = FunreadApi(baseUrl: baseUrl);
@@ -23,17 +32,20 @@ class AppServices {
   final FunreadApi api;
   final AuthController auth;
 
-  /// 排版设置。放在这一层而不是正文页里：退出正文再进来不该回到默认字号，
-  /// 而每屏一个控制器的那套（搜索 / 详情 / 正文）生命周期正是跟着屏幕走的。
+  /// 排版设置。
   final ReaderSettingsController readerSettings;
 
   /// 全局主题与导航栏偏好（4 档模式：跟随系统 / 浅色 / 深色 / E-Ink）。
   final ThemeController theme;
 
+  /// 单本小说本地离线缓存管理器。
+  final OfflineDownloadController offline;
+
   void dispose() {
     auth.dispose();
     readerSettings.dispose();
     theme.dispose();
+    offline.dispose();
   }
 }
 
@@ -44,7 +56,8 @@ class AppScope extends InheritedWidget {
   final AppServices services;
 
   static AppServices of(BuildContext context) {
-    final AppScope? scope = context.dependOnInheritedWidgetOfExactType<AppScope>();
+    final AppScope? scope =
+        context.dependOnInheritedWidgetOfExactType<AppScope>();
     assert(scope != null, 'AppScope 不在当前 context 之上，检查 runApp 的根 widget。');
     return scope!.services;
   }

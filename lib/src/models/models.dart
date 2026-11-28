@@ -4,6 +4,7 @@ library;
 
 export 'book.dart';
 export 'book_ref.dart';
+export 'client_features.dart';
 // 只放出 API 层真正要用的两个解析助手（把出参 cast 成对象 / 列表）。
 // asString / asInt 这些是模型自己的事，不该出现在调用方。
 export 'json.dart' show JsonMap, asList, asMap;

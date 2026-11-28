@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 
 import '../api/funread_api.dart';
 import '../models/models.dart';
+import '../offline/offline_download_controller.dart';
 
 /// 正文页的状态机：取正文、翻章、回写进度。
 ///
@@ -22,8 +23,10 @@ class ReaderController extends ChangeNotifier {
     required int position,
     int charOffset = 0,
     bool onShelf = false,
+    OfflineDownloadController? offline,
     this.saveThrottle = const Duration(seconds: 3),
   })  : _api = api,
+        _offline = offline,
         _ref = ref,
         _info = info,
         _chapters = chapters,
@@ -35,6 +38,8 @@ class ReaderController extends ChangeNotifier {
         _pendingOffset = charOffset;
 
   final FunreadApi _api;
+  final OfflineDownloadController? _offline;
+  bool _fromLocalCache = false;
 
   // 下面三个都会被换源整组换掉（[adoptSource]）：换源之后 BookInfo 的
   // variables 是上一个源的规则状态、目录序号的含义也变了，一个都不能沿用。
@@ -93,6 +98,7 @@ class ReaderController extends ChangeNotifier {
   ChapterContent? get content => _content;
   bool get loading => _loading;
   String? get error => _error;
+  bool get fromLocalCache => _fromLocalCache;
   int get revision => _revision;
   int get restoreOffset => _restoreOffset;
 
@@ -126,24 +132,41 @@ class ReaderController extends ChangeNotifier {
     final int token = ++_generation;
     _loading = true;
     _error = null;
+    _fromLocalCache = false;
     _content = null;
     _paragraphs = const <ChapterParagraph>[];
     notifyListeners();
     try {
-      final ChapterContent content = await _api.reader.content(
+      // 离线优先：命中单本本地离线缓存时零网络延迟秒开。
+      ChapterContent? content = await _offline?.readCachedChapter(
+        _ref.bookKey,
+        chapter.index,
+      );
+      final bool localHit = content != null;
+      content ??= await _api.reader.content(
         urlId: _ref.urlId,
         chapter: chapter,
         // 整个 BookInfo 要带上：正文规则可能 `@get` 详情页 `@put` 的变量。
         book: _info,
         // 带 book_key 才走服务端那层章节缓存（命中直接读，未命中抓完写回）。
-        // 不带就是每次都实抓源站 —— 回头看同一章要再等十几秒，
-        // 而且多打一次源站就多一分被封的机会。
         bookKey: _ref.bookKey,
       );
       if (token != _generation) return;
+      _fromLocalCache = localHit;
       _content = content;
       _paragraphs = splitParagraphs(content.text);
       _revision++;
+      if (!localHit && _offline != null && _ref.bookKey.isNotEmpty) {
+        unawaited(
+          _offline.cacheSingleChapter(
+            ref: _ref,
+            info: _info,
+            chapter: chapter,
+            content: content,
+            totalChapters: _chapters.length,
+          ),
+        );
+      }
       // 进了这一章就先把「读到这一章」落下去。只靠滚动触发的话，
       // 短到不需要滚动的章节永远不会被记进进度。
       _pendingOffset = _restoreOffset;
@@ -190,6 +213,9 @@ class ReaderController extends ChangeNotifier {
   }) async {
     final int token = ++_generation;
     _ref = _ref.withSource(urlId: urlId, bookUrl: bookUrl);
+    if (_offline != null && _ref.bookKey.isNotEmpty) {
+      await _offline.clearBook(_ref.bookKey);
+    }
     // 旧源的正文立刻作废。留着它会让人以为换源没生效。
     _content = null;
     _paragraphs = const <ChapterParagraph>[];

@@ -6,10 +6,7 @@ import '../models/models.dart';
 import '../state/reader_settings_controller.dart';
 import 'reader_palette.dart';
 
-/// 排版设置面板。从正文页的「Aa」拉起来。
-///
-/// 三个滑块 + 一行主题。刻意**不做实时预览窗**：面板只占屏幕下半截，
-/// 上半截就是真正的正文，拖滑块时它当场重排 —— 这比任何预览都准。
+/// 排版设置面板（1:1 对齐 funread-app 阅读界面设置：主题预设 + 翻页模式 + 字号/行距/边距）。
 class ReaderSettingsSheet extends StatelessWidget {
   const ReaderSettingsSheet({required this.controller, super.key});
 
@@ -25,13 +22,13 @@ class ReaderSettingsSheet extends StatelessWidget {
         return SafeArea(
           child: SingleChildScrollView(
             padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
-            // 可滚：小屏 + 大号系统字体下这几行会超过弹层的高度上限，
-            // 溢出的表现是一条黄黑警示带，而不是「挤一挤」。
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
                 _themeRow(context, value, palette),
+                const SizedBox(height: 10),
+                _pageModeRow(context, value, palette),
                 const SizedBox(height: 8),
                 _slider(
                   palette: palette,
@@ -39,7 +36,6 @@ class ReaderSettingsSheet extends StatelessWidget {
                   value: value.fontSize,
                   min: ReaderSettings.minFontSize,
                   max: ReaderSettings.maxFontSize,
-                  // 一格一像素。半像素的字号没有意义，还会让滑块手感发虚。
                   divisions:
                       (ReaderSettings.maxFontSize - ReaderSettings.minFontSize)
                           .round(),
@@ -70,7 +66,7 @@ class ReaderSettingsSheet extends StatelessWidget {
                       controller.update(value.copyWith(pageMargin: next)),
                 ),
                 Text(
-                  '排版只存在这台设备上，不会同步 —— 手机和桌面的合适字号本来就不一样。',
+                  '排版默认保存在本机，不会自动覆盖其他设备；如需同步可在「我的 → 偏好云同步」手动上传。',
                   style: TextStyle(color: palette.muted, fontSize: 12),
                 ),
               ],
@@ -87,26 +83,66 @@ class ReaderSettingsSheet extends StatelessWidget {
     ReaderPalette palette,
   ) {
     return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
-        SizedBox(
-          width: 56,
-          child: Text('主题', style: TextStyle(color: palette.text)),
+        Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: SizedBox(
+            width: 56,
+            child: Text('主题', style: TextStyle(color: palette.text)),
+          ),
         ),
         Expanded(
-          child: Align(
-            alignment: Alignment.centerLeft,
-            child: SegmentedButton<ReaderThemeId>(
-              showSelectedIcon: false,
-              segments: <ButtonSegment<ReaderThemeId>>[
-                for (final ReaderThemeId id in ReaderThemeId.values)
-                  ButtonSegment<ReaderThemeId>(value: id, label: Text(id.label)),
-              ],
-              selected: <ReaderThemeId>{value.theme},
-              // 切主题是一次性动作，直接落盘；滑块那种连续的才等松手。
-              onSelectionChanged: (Set<ReaderThemeId> picked) => unawaited(
-                controller.commit(value.copyWith(theme: picked.first)),
-              ),
-            ),
+          child: Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            children: <Widget>[
+              for (final ReaderThemeId id in ReaderThemeId.values)
+                ChoiceChip(
+                  label: Text(id.label),
+                  selected: value.theme == id,
+                  visualDensity: VisualDensity.compact,
+                  onSelected: (_) => unawaited(
+                    controller.commit(value.copyWith(theme: id)),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _pageModeRow(
+    BuildContext context,
+    ReaderSettings value,
+    ReaderPalette palette,
+  ) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: SizedBox(
+            width: 56,
+            child: Text('翻页', style: TextStyle(color: palette.text)),
+          ),
+        ),
+        Expanded(
+          child: Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            children: <Widget>[
+              for (final ReaderPageMode mode in ReaderPageMode.values)
+                ChoiceChip(
+                  label: Text(mode.label),
+                  selected: value.pageMode == mode,
+                  visualDensity: VisualDensity.compact,
+                  onSelected: (_) => unawaited(
+                    controller.commit(value.copyWith(pageMode: mode)),
+                  ),
+                ),
+            ],
           ),
         ),
       ],
@@ -137,8 +173,6 @@ class ReaderSettingsSheet extends StatelessWidget {
             divisions: divisions,
             label: display,
             onChanged: onChanged,
-            // 拖的过程中只改内存（正文跟着重排），松手才写偏好。
-            // 不这么分的话一次拖动要写几十遍。
             onChangeEnd: (double _) => unawaited(controller.persist()),
           ),
         ),

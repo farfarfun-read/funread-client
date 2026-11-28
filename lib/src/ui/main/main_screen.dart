@@ -2,16 +2,14 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 
-import '../../api/funread_api.dart';
 import '../../app_scope.dart';
 import '../../config/app_config.dart';
-import '../../models/models.dart';
 import '../../state/auth_controller.dart';
 import '../../state/theme_controller.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/design_tokens.dart';
-import '../book_cover.dart';
-import '../book_detail_screen.dart';
+import '../bookshelf/bookshelf_screen.dart';
+import '../offline/offline_storage_screen.dart';
 import '../search_screen.dart';
 import '../widgets/funread_icon.dart';
 import 'main_nav.dart';
@@ -67,6 +65,16 @@ class _MainScreenState extends State<MainScreen> {
     );
   }
 
+  void _openOfflineStorage() {
+    unawaited(
+      Navigator.of(context).push<void>(
+        MaterialPageRoute<void>(
+          builder: (BuildContext context) => const OfflineStorageScreen(),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final AppServices services = AppScope.of(context);
@@ -83,9 +91,12 @@ class _MainScreenState extends State<MainScreen> {
       },
       children: <Widget>[
         _HomeTab(onOpenSearch: _openSearch),
-        _BookshelfTab(onOpenSearch: _openSearch),
+        BookshelfScreen(
+          onOpenSearch: _openSearch,
+          onOpenStorageManage: _openOfflineStorage,
+        ),
         _ExploreTab(onOpenSearch: _openSearch),
-        const _MyTab(),
+        _MyTab(onOpenStorageManage: _openOfflineStorage),
       ],
     );
 
@@ -203,245 +214,6 @@ class _HomeTab extends StatelessWidget {
   }
 }
 
-class _BookshelfTab extends StatefulWidget {
-  const _BookshelfTab({required this.onOpenSearch});
-
-  final VoidCallback onOpenSearch;
-
-  @override
-  State<_BookshelfTab> createState() => _BookshelfTabState();
-}
-
-class _BookshelfTabState extends State<_BookshelfTab>
-    with AutomaticKeepAliveClientMixin<_BookshelfTab> {
-  List<ShelfBook> _books = const <ShelfBook>[];
-  bool _loading = true;
-  String? _error;
-  bool _initialized = false;
-
-  @override
-  bool get wantKeepAlive => true;
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    if (_initialized) return;
-    _initialized = true;
-    unawaited(_loadShelf());
-  }
-
-  Future<void> _loadShelf() async {
-    final FunreadApi api = AppScope.of(context).api;
-    if (!_loading || _error != null) {
-      setState(() {
-        _loading = true;
-        _error = null;
-      });
-    }
-    try {
-      final List<ShelfBook> items = await api.shelf.list();
-      if (!mounted) return;
-      setState(() {
-        _books = items;
-        _loading = false;
-      });
-    } on ApiException catch (error) {
-      if (!mounted) return;
-      setState(() {
-        _error = error.message;
-        _loading = false;
-      });
-    }
-  }
-
-  void _openBook(ShelfBook book) {
-    if (book.urlId == null || book.bookUrl.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('该书籍缺少书源信息，请通过搜索重新关联')),
-      );
-      return;
-    }
-    final BookRef ref = BookRef(
-      bookKey: book.bookKey,
-      urlId: book.urlId!,
-      bookUrl: book.bookUrl,
-      name: book.name,
-      author: book.author,
-    );
-    unawaited(
-      Navigator.of(context).push<void>(
-        MaterialPageRoute<void>(
-          builder: (BuildContext context) => BookDetailScreen(ref: ref),
-        ),
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    super.build(context);
-    final AppColors colors = AppColors.of(context);
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('书架'),
-        actions: <Widget>[
-          IconButton(
-            tooltip: '搜索',
-            onPressed: widget.onOpenSearch,
-            icon: const FunReadIcon('ic_search', size: 22),
-          ),
-          IconButton(
-            tooltip: '刷新书架',
-            onPressed: _loading ? null : () => unawaited(_loadShelf()),
-            icon: const FunReadIcon('ic_refresh_black_24dp', size: 22),
-          ),
-        ],
-      ),
-      body: RefreshIndicator(
-        onRefresh: _loadShelf,
-        child: _buildBody(colors),
-      ),
-    );
-  }
-
-  Widget _buildBody(AppColors colors) {
-    if (_loading && _books.isEmpty) {
-      return const Center(child: CircularProgressIndicator());
-    }
-    if (_error != null && _books.isEmpty) {
-      return ListView(
-        children: <Widget>[
-          const SizedBox(height: 120),
-          Center(
-            child: Padding(
-              padding: const EdgeInsets.all(DesignTokens.spacingXl),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: <Widget>[
-                  Text(
-                    _error!,
-                    textAlign: TextAlign.center,
-                    style: TextStyle(color: colors.secondaryText),
-                  ),
-                  const SizedBox(height: DesignTokens.spacingMd),
-                  OutlinedButton(
-                    onPressed: () => unawaited(_loadShelf()),
-                    child: const Text('重试'),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ],
-      );
-    }
-    if (_books.isEmpty) {
-      return ListView(
-        children: <Widget>[
-          const SizedBox(height: 120),
-          Center(
-            child: Padding(
-              padding: const EdgeInsets.all(DesignTokens.spacingXl),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: <Widget>[
-                  FunReadIcon(
-                    'ic_bottom_books_e',
-                    size: 48,
-                    color: colors.textDisabled,
-                  ),
-                  const SizedBox(height: DesignTokens.spacingMd),
-                  Text(
-                    '书架还是空的',
-                    style: TextStyle(
-                      color: colors.primaryText,
-                      fontSize: 15,
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
-                  const SizedBox(height: DesignTokens.spacingXs),
-                  Text(
-                    '去搜索添加你想读的小说吧',
-                    style: TextStyle(color: colors.secondaryText, fontSize: 13),
-                  ),
-                  const SizedBox(height: DesignTokens.spacingLg),
-                  FilledButton(
-                    onPressed: widget.onOpenSearch,
-                    child: const Text('去搜索'),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ],
-      );
-    }
-
-    return ListView.separated(
-      itemCount: _books.length,
-      separatorBuilder: (BuildContext context, int index) => const Divider(),
-      itemBuilder: (BuildContext context, int index) {
-        final ShelfBook book = _books[index];
-        final String readingHint = book.progress != null &&
-                book.progress!.chapterName.isNotEmpty
-            ? '读至：${book.progress!.chapterName}'
-            : (book.author.isNotEmpty ? book.author : '未开始阅读');
-        return ListTile(
-          contentPadding: const EdgeInsets.symmetric(
-            horizontal: DesignTokens.spacingLg,
-            vertical: DesignTokens.spacingXs,
-          ),
-          leading: ClipRRect(
-            borderRadius: DesignTokens.borderRadiusSm,
-            child: BookCover(url: book.coverUrl, width: 48, height: 68),
-          ),
-          title: Text(
-            book.name,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
-          subtitle: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              const SizedBox(height: 2),
-              Text(
-                readingHint,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(color: colors.secondaryText, fontSize: 12),
-              ),
-              if (book.lastChapter.isNotEmpty)
-                Text(
-                  '最新：${book.lastChapter}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(color: colors.summaryText, fontSize: 12),
-                ),
-            ],
-          ),
-          trailing: book.unread > 0
-              ? Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 6,
-                    vertical: 2,
-                  ),
-                  decoration: BoxDecoration(
-                    color: colors.accent,
-                    borderRadius: DesignTokens.borderRadiusSm,
-                  ),
-                  child: Text(
-                    '${book.unread}',
-                    style: const TextStyle(color: Colors.white, fontSize: 11),
-                  ),
-                )
-              : null,
-          onTap: () => _openBook(book),
-        );
-      },
-    );
-  }
-}
-
 class _ExploreTab extends StatelessWidget {
   const _ExploreTab({required this.onOpenSearch});
 
@@ -502,7 +274,9 @@ class _ExploreTab extends StatelessWidget {
 
 /// 1:1 对齐 funread-app `MyConfigScreen` 分组布局。
 class _MyTab extends StatelessWidget {
-  const _MyTab();
+  const _MyTab({required this.onOpenStorageManage});
+
+  final VoidCallback onOpenStorageManage;
 
   void _showThemeDialog(BuildContext context, ThemeController controller) {
     unawaited(
@@ -623,6 +397,12 @@ class _MyTab extends StatelessWidget {
                 title: '主题模式',
                 subtitle: theme.mode.label,
                 onTap: () => _showThemeDialog(context, theme),
+              ),
+              _ConfigTile(
+                icon: 'ic_download_line',
+                title: '本地离线缓存',
+                subtitle: '查看单本缓存章数、占用空间与清理',
+                onTap: onOpenStorageManage,
               ),
               _ConfigTile(
                 icon: 'ic_cfg_backup',

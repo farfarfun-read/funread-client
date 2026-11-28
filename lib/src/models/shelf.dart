@@ -40,6 +40,9 @@ class ShelfBook {
     required this.unread,
     required this.lastCheckedAt,
     required this.lastCheckError,
+    this.pinned = false,
+    this.sortOrder = 0,
+    this.canUpdate = true,
   });
 
   factory ShelfBook.fromJson(JsonMap json) {
@@ -61,6 +64,9 @@ class ShelfBook {
       unread: asInt(json['unread']),
       lastCheckedAt: asString(json['last_checked_at']),
       lastCheckError: asString(json['last_check_error']),
+      pinned: asBool(json['pinned']),
+      sortOrder: asInt(json['sort_order']),
+      canUpdate: json['can_update'] == null ? true : asBool(json['can_update']),
     );
   }
 
@@ -92,6 +98,9 @@ class ShelfBook {
 
   /// 上次检查失败的原因，成功一次就清掉。界面据此在这本书上标个感叹号。
   final String lastCheckError;
+  final bool pinned;
+  final int sortOrder;
+  final bool canUpdate;
 
   bool get hasUpdateError => lastCheckError.isNotEmpty;
 }

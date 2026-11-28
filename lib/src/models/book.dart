@@ -170,15 +170,20 @@ class ChapterContent {
     required this.title,
     required this.text,
     required this.url,
-    required this.nextUrl,
+    this.nextUrl = '',
+    this.appliedRuleIds = const <int>[],
   });
 
   factory ChapterContent.fromJson(JsonMap json) {
+    final Object? rawIds = json['applied_rule_ids'];
     return ChapterContent(
       title: asString(json['title']),
       text: asString(json['text']),
       url: asString(json['url']),
       nextUrl: asString(json['next_url']),
+      appliedRuleIds: rawIds is List
+          ? <int>[for (final Object? item in rawIds) asInt(item)]
+          : const <int>[],
     );
   }
 
@@ -188,4 +193,7 @@ class ChapterContent {
 
   /// 空串 = 没有下一章（或者源没给）。
   final String nextUrl;
+
+  /// 后端净化规则命中的 ID 列表。
+  final List<int> appliedRuleIds;
 }

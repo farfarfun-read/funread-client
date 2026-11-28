@@ -75,6 +75,72 @@ class ShelfApi {
     await _client.delete('/shelf/$bookKey');
   }
 
+  /// 更新单本书元数据（置顶 / 排序权重 / 允许更新 / 自定义书名作者封面简介 / 分组）。
+  Future<ShelfBook> patch(
+    String bookKey, {
+    bool? pinned,
+    int? sortOrder,
+    bool? canUpdate,
+    String? name,
+    String? author,
+    String? coverUrl,
+    String? intro,
+    String? group,
+  }) async {
+    final Object? data = await _client.patch(
+      '/shelf/$bookKey',
+      body: <String, dynamic>{
+        if (pinned != null) 'pinned': pinned,
+        if (sortOrder != null) 'sort_order': sortOrder,
+        if (canUpdate != null) 'can_update': canUpdate,
+        if (name != null) 'name': name,
+        if (author != null) 'author': author,
+        if (coverUrl != null) 'cover_url': coverUrl,
+        if (intro != null) 'intro': intro,
+        if (group != null) 'group': group,
+      },
+    );
+    return ShelfBook.fromJson(asMap(data));
+  }
+
+  Future<int> assignGroup(List<String> bookKeys, String group) async {
+    final Object? data = await _client.post(
+      '/shelf/groups/assign',
+      body: <String, dynamic>{'book_keys': bookKeys, 'group': group},
+    );
+    final Object? affected = asMap(data)['affected'];
+    return affected is int ? affected : 0;
+  }
+
+  Future<int> renameGroup(String oldName, String newName) async {
+    final Object? data = await _client.post(
+      '/shelf/groups/rename',
+      body: <String, dynamic>{'old': oldName, 'new': newName},
+    );
+    final Object? affected = asMap(data)['affected'];
+    return affected is int ? affected : 0;
+  }
+
+  Future<int> batchDelete(List<String> bookKeys) async {
+    final Object? data = await _client.post(
+      '/shelf/batch-delete',
+      body: <String, dynamic>{'book_keys': bookKeys},
+    );
+    final Object? affected = asMap(data)['affected'];
+    return affected is int ? affected : 0;
+  }
+
+  Future<String> checkUpdates({List<String>? bookKeys}) async {
+    final Object? data = await _client.post(
+      '/shelf/check-updates',
+      body: <String, dynamic>{
+        if (bookKeys != null) 'book_keys': bookKeys,
+      },
+    );
+    final Object? taskId = asMap(data)['task_id'];
+    return taskId is String ? taskId : '';
+  }
+
   /// 换源：把书架记录上的源坐标换成 [urlId] / [bookUrl]。
   ///
   /// [remapProgress] 为真（默认）时后端会**再抓一次新源的目录**，拿已经存着的

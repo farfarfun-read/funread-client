@@ -114,4 +114,68 @@ class ReaderApi {
     );
     return ChapterContent.fromJson(asMap(data));
   }
+
+  /// 批量抓取章节正文（供本地单本离线缓存引擎分批拉取，每批最多 50 章）。
+  Future<BatchChaptersPage> batchChapters({
+    required int urlId,
+    required List<Chapter> chapters,
+    String bookKey = '',
+    BookInfo? book,
+    bool applyReplace = true,
+  }) async {
+    final Object? data = await _client.post(
+      '/reader/chapters/batch',
+      body: <String, dynamic>{
+        'url_id': urlId,
+        'book_key': bookKey,
+        'chapters': <Map<String, dynamic>>[
+          for (final Chapter chapter in chapters) chapter.toJson(),
+        ],
+        if (book != null) 'book': book.toJson(),
+        'apply_replace': applyReplace,
+      },
+      receiveTimeout: const Duration(seconds: 120),
+    );
+    return BatchChaptersPage.fromJson(asMap(data));
+  }
+
+  /// 发现页可浏览书源列表。
+  Future<List<ExploreSource>> exploreSources({
+    String q = '',
+    int limit = 40,
+    int offset = 0,
+  }) async {
+    final Object? data = await _client.get(
+      '/reader/explore/sources',
+      query: <String, dynamic>{
+        'q': q.isEmpty ? null : q,
+        'limit': limit,
+        'offset': offset,
+      },
+    );
+    return asList(asMap(data)['items'], ExploreSource.fromJson);
+  }
+
+  /// 单个发现源下的分类列表。
+  Future<List<ExploreKind>> exploreKinds(int urlId) async {
+    final Object? data = await _client.get(
+      '/reader/explore/kinds',
+      query: <String, dynamic>{'url_id': urlId},
+    );
+    return asList(data, ExploreKind.fromJson);
+  }
+
+  /// 某个分类下的书籍列表。
+  Future<ExploreBooksPage> exploreBooks({
+    required int urlId,
+    required String url,
+    int page = 1,
+  }) async {
+    final Object? data = await _client.get(
+      '/reader/explore',
+      query: <String, dynamic>{'url_id': urlId, 'url': url, 'page': page},
+      receiveTimeout: AppConfig.searchTimeout,
+    );
+    return ExploreBooksPage.fromJson(asMap(data));
+  }
 }

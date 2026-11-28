@@ -1,20 +1,23 @@
 import 'dart:async';
+import 'dart:ui';
 
 import 'package:flutter/material.dart';
 
 import '../app_scope.dart';
 import '../models/models.dart';
+import '../offline/offline_download_controller.dart';
+import '../offline/offline_models.dart';
 import '../state/book_detail_controller.dart';
+import '../theme/app_colors.dart';
+import '../theme/design_tokens.dart';
 import 'book_cover.dart';
 import 'reader_screen.dart';
 import 'source_switch_sheet.dart';
+import 'toc/toc_screen.dart';
+import 'widgets/funread_icon.dart';
 
-/// 书籍详情页：书名 / 作者 / 简介 / 封面 + 目录。
-///
-/// 用 `Navigator.push` 进来，不走路由表。`AuthGate` 那套状态驱动的互斥关系只
-/// 适合「登录页 ↔ 主界面」，而详情 / 正文和搜索页是**栈**关系：读完要能回到
-/// 原来那次搜索的结果上。引路由库的话这里还要把 BookRef 序列化进 URL，
-/// 而对象导航正好让 `variables` 这类不该暴露给用户的字段留在内存里。
+/// 书籍详情页（1:1 复刻 funread-app `BookInfoScreen`）：
+/// 高斯模糊封面头、书名/作者/分类/来源、简介展开、换源、一键整本离线缓存到本地、目录与书签入口。
 class BookDetailScreen extends StatefulWidget {
   const BookDetailScreen({required this.ref, super.key});
 
@@ -32,12 +35,16 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
   void didChangeDependencies() {
     super.didChangeDependencies();
     if (_detail != null) return;
+    final AppServices services = AppScope.of(context);
     final BookDetailController detail = BookDetailController(
-      api: AppScope.of(context).api,
+      api: services.api,
       ref: widget.ref,
     );
     _detail = detail;
     unawaited(detail.load());
+    if (widget.ref.bookKey.isNotEmpty) {
+      unawaited(services.offline.refreshCachedIndexes(widget.ref.bookKey));
+    }
   }
 
   @override
@@ -47,7 +54,7 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
   }
 
   void _say(String message) {
-    if (message.isEmpty) return;
+    if (message.isEmpty || !mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(message)));
   }
 
@@ -67,7 +74,6 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
       context: context,
       builder: (BuildContext context) => AlertDialog(
         title: const Text('移出书架'),
-        // 说清代价：后端删的是整条书架记录，进度跟着没了。
         content: const Text('移出书架会同时删掉阅读进度，确定吗？'),
         actions: <Widget>[
           TextButton(
@@ -87,23 +93,109 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
     _say(message);
   }
 
-  /// 换源。
-  ///
-  /// 入口在详情页和正文页都有。这里换完之后详情和目录都要用新源重算 ——
-  /// 新源的 `variables` 和目录序号都是它自己那一套。
   Future<void> _switchSource() async {
     final BookDetailController detail = _detail!;
+    final AppServices services = AppScope.of(context);
     final SourceSwitchOutcome? outcome = await showSourceSwitchSheet(
       context,
-      api: AppScope.of(context).api,
+      api: services.api,
       bookKey: detail.ref.bookKey,
       onShelf: detail.onShelf,
     );
     if (outcome == null || !mounted) return;
+    await services.offline.clearBook(detail.ref.bookKey);
+    if (!mounted) return;
     _say(outcome.result.describe(outcome.candidate.displayName));
     await detail.adoptSource(
       urlId: outcome.candidate.urlId,
       bookUrl: outcome.candidate.bookUrl,
+    );
+  }
+
+  void _openFullToc() {
+    final BookDetailController detail = _detail!;
+    if (detail.chapters.isEmpty) return;
+    unawaited(
+      Navigator.of(context)
+          .push<int>(
+        MaterialPageRoute<int>(
+          builder: (BuildContext context) => TocScreen(
+            bookKey: detail.ref.bookKey,
+            bookName: detail.info?.name ?? detail.ref.name,
+            chapters: detail.chapters,
+            currentPosition: detail.progressPosition,
+          ),
+        ),
+      )
+          .then((int? picked) {
+        if (picked != null && mounted) {
+          _read(picked);
+        }
+      }),
+    );
+  }
+
+  void _showOfflineCacheSheet() {
+    final BookDetailController detail = _detail!;
+    final BookInfo? info = detail.info;
+    if (info == null || detail.chapters.isEmpty) return;
+    final OfflineDownloadController offline = AppScope.of(context).offline;
+    final int resumePos = detail.progressPosition < 0 ? 0 : detail.progressPosition;
+
+    unawaited(
+      showModalBottomSheet<void>(
+        context: context,
+        builder: (BuildContext sheetContext) {
+          return SafeArea(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: <Widget>[
+                ListTile(
+                  leading: const FunReadIcon('ic_download', size: 22),
+                  title: Text('缓存全本（共 ${detail.chapters.length} 章）'),
+                  subtitle: const Text('自动跳过本机已缓存章节，支持断点续传'),
+                  onTap: () {
+                    Navigator.of(sheetContext).pop();
+                    unawaited(
+                      offline.downloadChapters(
+                        ref: detail.ref,
+                        info: info,
+                        allChapters: detail.chapters,
+                      ),
+                    );
+                  },
+                ),
+                ListTile(
+                  leading: const FunReadIcon('ic_download_line', size: 22),
+                  title: const Text('缓存后续 100 章'),
+                  subtitle: Text('从第 ${resumePos + 1} 章开始缓存至本机'),
+                  onTap: () {
+                    Navigator.of(sheetContext).pop();
+                    unawaited(
+                      offline.downloadChapters(
+                        ref: detail.ref,
+                        info: info,
+                        allChapters: detail.chapters,
+                        startPosition: resumePos,
+                        endPosition: resumePos + 99,
+                      ),
+                    );
+                  },
+                ),
+                ListTile(
+                  leading: const FunReadIcon('ic_clear_all', size: 22),
+                  title: const Text('清理本书本地缓存'),
+                  onTap: () {
+                    Navigator.of(sheetContext).pop();
+                    unawaited(offline.clearBook(detail.ref.bookKey));
+                    _say('已清理本地缓存');
+                  },
+                ),
+              ],
+            ),
+          );
+        },
+      ),
     );
   }
 
@@ -115,16 +207,10 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
       Navigator.of(context).push<void>(
         MaterialPageRoute<void>(
           builder: (BuildContext context) => ReaderScreen(
-            // ref 取控制器上那份，不是 widget.ref —— 加入书架之后 book_key
-            // 以后端返回的为准，用旧的那个存进度会写进另一本书。
             bookRef: detail.ref,
-            // 详情和目录整个传过去。正文页不再重抓：那两步各自都可能失败，
-            // 而且 BookInfo.variables 原样带在对象上，结构上就丢不掉。
             info: info,
             chapters: detail.chapters,
             position: position,
-            // 只有落在「上次读到的那一章」才恢复章内偏移。跳到别的章节
-            // 还按那个偏移滚，会落在一个和内容毫无关系的位置上。
             charOffset:
                 position == detail.progressPosition ? detail.progressOffset : 0,
             onShelf: detail.onShelf,
@@ -137,8 +223,9 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
   @override
   Widget build(BuildContext context) {
     final BookDetailController detail = _detail!;
+    final OfflineDownloadController offline = AppScope.of(context).offline;
     return ListenableBuilder(
-      listenable: detail,
+      listenable: Listenable.merge(<Listenable>[detail, offline]),
       builder: (BuildContext context, Widget? child) {
         final BookInfo? info = detail.info;
         final String title =
@@ -147,8 +234,12 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
           appBar: AppBar(
             title: Text(title, maxLines: 1, overflow: TextOverflow.ellipsis),
             actions: <Widget>[
-              // 不在书架时**禁用**而不是点了报 404：后端要靠书架记录恢复书名
-              // 才能跨源搜索。长按能看到这句解释，详情头部也写了一遍。
+              if (detail.chapters.isNotEmpty)
+                IconButton(
+                  tooltip: '离线缓存',
+                  onPressed: _showOfflineCacheSheet,
+                  icon: const FunReadIcon('ic_download', size: 22),
+                ),
               IconButton(
                 tooltip: detail.onShelf ? '换源' : '换源需要先把这本书加入书架',
                 onPressed: detail.onShelf && detail.info != null
@@ -158,14 +249,18 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
               ),
             ],
           ),
-          body: _body(context, detail),
+          body: _body(context, detail, offline),
           bottomNavigationBar: info == null ? null : _dock(detail),
         );
       },
     );
   }
 
-  Widget _body(BuildContext context, BookDetailController detail) {
+  Widget _body(
+    BuildContext context,
+    BookDetailController detail,
+    OfflineDownloadController offline,
+  ) {
     if (detail.loading) {
       return const Center(
         child: Column(
@@ -194,10 +289,15 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
     if (info == null) return const SizedBox.shrink();
 
     final String? tocError = detail.tocError;
-    // 目录可能有几千章，必须按需构建 —— 一次性建完会在长书上卡住首帧。
+    final Set<int> cachedIndexes =
+        offline.cachedIndexesSync(detail.ref.bookKey);
+    final OfflineDownloadJob? job = offline.jobFor(detail.ref.bookKey);
+
     return CustomScrollView(
       slivers: <Widget>[
-        SliverToBoxAdapter(child: _header(context, detail, info)),
+        SliverToBoxAdapter(
+          child: _header(context, detail, info, cachedIndexes.length, job),
+        ),
         SliverToBoxAdapter(child: _tocHeader(context, detail)),
         if (detail.tocLoading)
           const SliverToBoxAdapter(
@@ -220,6 +320,7 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
             itemBuilder: (BuildContext context, int index) {
               final Chapter chapter = detail.chapters[index];
               final bool reading = index == detail.progressPosition;
+              final bool isCached = cachedIndexes.contains(chapter.index);
               return ListTile(
                 dense: true,
                 title: Text(
@@ -232,7 +333,23 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
                 ),
                 leading: Text('${index + 1}',
                     style: Theme.of(context).textTheme.bodySmall),
-                trailing: reading ? const Icon(Icons.bookmark, size: 16) : null,
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    if (isCached)
+                      Text(
+                        '已缓存',
+                        style: TextStyle(
+                          color: AppColors.of(context).accent,
+                          fontSize: 11,
+                        ),
+                      ),
+                    if (reading) ...<Widget>[
+                      const SizedBox(width: 6),
+                      const Icon(Icons.bookmark, size: 16),
+                    ],
+                  ],
+                ),
                 onTap: () => _read(index),
               );
             },
@@ -241,8 +358,15 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
     );
   }
 
-  Widget _header(BuildContext context, BookDetailController detail, BookInfo info) {
+  Widget _header(
+    BuildContext context,
+    BookDetailController detail,
+    BookInfo info,
+    int cachedCount,
+    OfflineDownloadJob? job,
+  ) {
     final ThemeData theme = Theme.of(context);
+    final AppColors colors = AppColors.of(context);
     final List<String> tags = <String>[
       if (info.kind.isNotEmpty) info.kind,
       if (info.wordCount.isNotEmpty) info.wordCount,
@@ -250,85 +374,139 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
     final String source = info.sourceName.isEmpty
         ? '源 #${detail.ref.urlId}'
         : info.sourceName;
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: <Widget>[
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              BookCover(url: info.coverUrl, width: 84, height: 116),
-              const SizedBox(width: 16),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    Text(
-                      info.name.isEmpty ? widget.ref.name : info.name,
-                      style: theme.textTheme.titleMedium,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      info.author.isEmpty ? '未知作者' : info.author,
-                      style: theme.textTheme.bodySmall,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    if (tags.isNotEmpty) ...<Widget>[
-                      const SizedBox(height: 6),
-                      Text(tags.join(' · '), style: theme.textTheme.bodySmall),
-                    ],
-                    const SizedBox(height: 6),
-                    Text(
-                      '来源：$source',
-                      style: theme.textTheme.bodySmall,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    if (!detail.onShelf) ...<Widget>[
-                      const SizedBox(height: 4),
-                      // 右上角那个换源按钮为什么是灰的。禁用态本身不会解释
-                      // 自己，而「加入书架」和「能换源」看不出有什么关系。
-                      Text(
-                        '换源需要先加入书架（后端要靠书架记录恢复书名才能跨源搜索）。',
-                        style: theme.textTheme.bodySmall,
-                      ),
-                    ],
-                  ],
+    return Stack(
+      children: <Widget>[
+        if (info.coverUrl.isNotEmpty && !colors.isEInk)
+          Positioned.fill(
+            child: ClipRect(
+              child: ImageFiltered(
+                imageFilter: ImageFilter.blur(sigmaX: 22, sigmaY: 22),
+                child: Opacity(
+                  opacity: colors.isDark ? 0.16 : 0.12,
+                  child: Image.network(
+                    info.coverUrl,
+                    fit: BoxFit.cover,
+                    errorBuilder: (BuildContext _, Object __, StackTrace? ___) =>
+                        const SizedBox.shrink(),
+                  ),
                 ),
               ),
+            ),
+          ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  ClipRRect(
+                    borderRadius: DesignTokens.borderRadiusDefault,
+                    child: BookCover(url: info.coverUrl, width: 84, height: 116),
+                  ),
+                  const SizedBox(width: 16),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        Text(
+                          info.name.isEmpty ? widget.ref.name : info.name,
+                          style: theme.textTheme.titleMedium,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          info.author.isEmpty ? '未知作者' : info.author,
+                          style: theme.textTheme.bodySmall,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        if (tags.isNotEmpty) ...<Widget>[
+                          const SizedBox(height: 6),
+                          Text(tags.join(' · '),
+                              style: theme.textTheme.bodySmall),
+                        ],
+                        const SizedBox(height: 6),
+                        Text(
+                          '来源：$source',
+                          style: theme.textTheme.bodySmall,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        if (detail.chapters.isNotEmpty) ...<Widget>[
+                          const SizedBox(height: 4),
+                          Text(
+                            '本地缓存：$cachedCount / ${detail.chapters.length} 章',
+                            style: TextStyle(
+                              color: colors.accent,
+                              fontSize: 12,
+                            ),
+                          ),
+                        ],
+                        if (!detail.onShelf) ...<Widget>[
+                          const SizedBox(height: 4),
+                          Text(
+                            '换源需要先加入书架（后端要靠书架记录恢复书名才能跨源搜索）。',
+                            style: theme.textTheme.bodySmall,
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              if (job != null && job.running) ...<Widget>[
+                const SizedBox(height: 12),
+                Row(
+                  children: <Widget>[
+                    Expanded(
+                      child: LinearProgressIndicator(value: job.progress),
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      '${job.done}/${job.total}',
+                      style: theme.textTheme.bodySmall,
+                    ),
+                    TextButton(
+                      onPressed: () =>
+                          AppScope.of(context).offline.cancel(detail.ref.bookKey),
+                      child: const Text('取消'),
+                    ),
+                  ],
+                ),
+              ],
+              if (info.lastChapter.isNotEmpty) ...<Widget>[
+                const SizedBox(height: 12),
+                Text(
+                  '最新：${info.lastChapter}',
+                  style: theme.textTheme.bodySmall,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ],
+              if (info.intro.isNotEmpty) ...<Widget>[
+                const SizedBox(height: 12),
+                Text(
+                  info.intro,
+                  style: theme.textTheme.bodyMedium,
+                  maxLines: _introExpanded ? null : 3,
+                  overflow: _introExpanded ? null : TextOverflow.ellipsis,
+                ),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton(
+                    onPressed: () =>
+                        setState(() => _introExpanded = !_introExpanded),
+                    child: Text(_introExpanded ? '收起' : '展开'),
+                  ),
+                ),
+              ],
             ],
           ),
-          if (info.lastChapter.isNotEmpty) ...<Widget>[
-            const SizedBox(height: 12),
-            Text(
-              '最新：${info.lastChapter}',
-              style: theme.textTheme.bodySmall,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-          ],
-          if (info.intro.isNotEmpty) ...<Widget>[
-            const SizedBox(height: 12),
-            Text(
-              info.intro,
-              style: theme.textTheme.bodyMedium,
-              maxLines: _introExpanded ? null : 3,
-              overflow: _introExpanded ? null : TextOverflow.ellipsis,
-            ),
-            Align(
-              alignment: Alignment.centerRight,
-              child: TextButton(
-                onPressed: () => setState(() => _introExpanded = !_introExpanded),
-                child: Text(_introExpanded ? '收起' : '展开'),
-              ),
-            ),
-          ],
-        ],
-      ),
+        ),
+      ],
     );
   }
 
@@ -339,13 +517,24 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
     return Material(
       color: theme.colorScheme.surfaceContainerHighest,
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-        child: Text('目录$count', style: theme.textTheme.titleSmall),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+        child: Row(
+          children: <Widget>[
+            Expanded(
+              child: Text('目录$count', style: theme.textTheme.titleSmall),
+            ),
+            if (detail.chapters.isNotEmpty)
+              TextButton.icon(
+                onPressed: _openFullToc,
+                icon: const Icon(Icons.search, size: 16),
+                label: const Text('搜章 / 书签'),
+              ),
+          ],
+        ),
       ),
     );
   }
 
-  /// 底部操作栏：不管滚到目录哪一行都能直接开始读。
   Widget _dock(BookDetailController detail) {
     final int resume = detail.progressPosition;
     final bool canRead = detail.chapters.isNotEmpty;
@@ -362,7 +551,8 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
             const SizedBox(width: 8),
             Expanded(
               child: FilledButton(
-                onPressed: canRead ? () => _read(resume < 0 ? 0 : resume) : null,
+                onPressed:
+                    canRead ? () => _read(resume < 0 ? 0 : resume) : null,
                 child: Text(resume < 0 ? '开始阅读' : '续读第 ${resume + 1} 章'),
               ),
             ),
@@ -373,10 +563,6 @@ class _BookDetailScreenState extends State<BookDetailScreen> {
   }
 }
 
-/// 失败态。
-///
-/// 一定要把后端那句 `detail` 原样显示出来：源站超时、规则没匹配到、书源被禁用
-/// 是三件事，只说「加载失败」的话用户只能重试到放弃。
 class _Failure extends StatelessWidget {
   const _Failure({
     required this.title,
