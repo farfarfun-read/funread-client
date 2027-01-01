@@ -12,7 +12,7 @@ import '../book_detail_screen.dart';
 import '../rss/rss_screens.dart';
 import '../widgets/funread_icon.dart';
 
-/// 1:1 复刻 funread-app `ExploreScreen`：
+/// 1:1 复刻 funread-android `ExploreScreen`：
 /// 置顶发现 + 可搜索发现书源折叠列表 + 分类芯片 + 长按置顶 + RSS 订阅入口。
 class ExploreScreen extends StatefulWidget {
   const ExploreScreen({required this.onOpenSearch, super.key});
@@ -332,7 +332,7 @@ class _ExploreScreenState extends State<ExploreScreen>
   }
 }
 
-/// 1:1 复刻 funread-app `ExploreShowScreen`：单个书源分类下的分页书籍流。
+/// 1:1 复刻 funread-android `ExploreShowScreen`：单个书源分类下的分页书籍流。
 class ExploreShowScreen extends StatefulWidget {
   const ExploreShowScreen({
     required this.urlId,

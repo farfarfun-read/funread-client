@@ -228,7 +228,7 @@ class ReadRecordsSummary {
   final List<DailyHeatmapPoint> dailyHeatmap;
 }
 
-/// 替换净化规则（对齐 funread-app ReplaceRule）。
+/// 替换净化规则（对齐 funread-android ReplaceRule）。
 @immutable
 class ReplaceRule {
   const ReplaceRule({

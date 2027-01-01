@@ -4,7 +4,7 @@ import '../../theme/app_colors.dart';
 import '../../theme/design_tokens.dart';
 import '../widgets/funread_icon.dart';
 
-/// 1:1 对齐 funread-app 4 Tab 导航（主页 / 书架 / 发现 / 我的）。
+/// 1:1 对齐 funread-android 4 Tab 导航（主页 / 书架 / 发现 / 我的）。
 enum MainNavTab {
   home(
     label: '主页',
@@ -38,7 +38,7 @@ enum MainNavTab {
   final String unselectedIcon;
 }
 
-/// 对齐 funread-app `shouldShowNavLabel`。
+/// 对齐 funread-android `shouldShowNavLabel`。
 bool showNavLabel(
   NavLabelMode mode, {
   required bool selected,
@@ -112,7 +112,7 @@ class MainNavItem extends StatelessWidget {
   }
 }
 
-/// 窄屏（shortestSide < 600dp）底部导航栏，1:1 对齐 funread-app `MainBottomBar`。
+/// 窄屏（shortestSide < 600dp）底部导航栏，1:1 对齐 funread-android `MainBottomBar`。
 class MainBottomBar extends StatelessWidget {
   const MainBottomBar({
     required this.currentIndex,
@@ -173,7 +173,7 @@ class MainBottomBar extends StatelessWidget {
 }
 
 /// 宽屏 / 桌面 / 平板（shortestSide >= 600dp）左侧 72dp 导航栏，
-/// 1:1 对齐 funread-app `MainNavRail`。
+/// 1:1 对齐 funread-android `MainNavRail`。
 class MainNavRail extends StatelessWidget {
   const MainNavRail({
     required this.currentIndex,

@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../models/models.dart';
 
-/// 阅读主题配色（对齐 funread-app 内置日间 / 羊皮纸 / 护眼绿 / 夜间 / 纯黑 / 墨水屏）。
+/// 阅读主题配色（对齐 funread-android 内置日间 / 羊皮纸 / 护眼绿 / 夜间 / 纯黑 / 墨水屏）。
 @immutable
 class ReaderPalette {
   const ReaderPalette({

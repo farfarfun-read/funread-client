@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-/// 1:1 复刻 funread-app `AppTheme.DesignTokens`（Arco Design + MD2 小圆角规范）。
+/// 1:1 复刻 funread-android `AppTheme.DesignTokens`（Arco Design + MD2 小圆角规范）。
 abstract final class DesignTokens {
   // Arco 圆角四档
   static const double radiusSm = 4;
@@ -38,7 +38,7 @@ abstract final class DesignTokens {
   static const double spacingMax = 20;
   static const double spacingXl = 24;
 
-  // 响应式布局断点（对齐 funread-app MainScreen / WindowSizeClass）
+  // 响应式布局断点（对齐 funread-android MainScreen / WindowSizeClass）
   static const double wideScreenMinWidth = 600;
   static const double expandedScreenMinWidth = 840;
   static const double responsiveColumnsReferenceWidth = 400;

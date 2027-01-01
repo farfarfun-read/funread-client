@@ -6,7 +6,7 @@ import '../models/models.dart';
 import '../state/reader_settings_controller.dart';
 import 'reader_palette.dart';
 
-/// 排版设置面板（1:1 对齐 funread-app 阅读界面设置：主题预设 + 翻页模式 + 字号/行距/边距/字距/缩进/页眉页脚/自动阅读速度）。
+/// 排版设置面板（1:1 对齐 funread-android 阅读界面设置：主题预设 + 翻页模式 + 字号/行距/边距/字距/缩进/页眉页脚/自动阅读速度）。
 class ReaderSettingsSheet extends StatelessWidget {
   const ReaderSettingsSheet({required this.controller, super.key});
 

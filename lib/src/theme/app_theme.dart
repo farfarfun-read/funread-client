@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import 'app_colors.dart';
 import 'design_tokens.dart';
 
-/// 1:1 对齐 funread-app `AppTheme.kt`（MD2 小圆角 + Arco 令牌 + E-Ink 去动画）。
+/// 1:1 对齐 funread-android `AppTheme.kt`（MD2 小圆角 + Arco 令牌 + E-Ink 去动画）。
 abstract final class AppThemeBuilder {
   static ThemeData build(AppThemeConfig config, {required bool isNight}) {
     final AppColors colors = AppColors.resolve(config, isNight: isNight);

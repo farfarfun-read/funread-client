@@ -17,7 +17,7 @@ import 'source_switch_sheet.dart';
 import 'toc/toc_screen.dart';
 import 'widgets/funread_icon.dart';
 
-/// 正文阅读页（1:1 对齐 funread-app 阅读体验）：
+/// 正文阅读页（1:1 对齐 funread-android 阅读体验）：
 /// - 滚动模式 + 逐行精确分页（滑动 / 覆盖阴影 / 无动画）
 /// - 9 宫格触控（左右翻页/翻章，中间切换沉浸式菜单）与双层底部操作菜单
 /// - 页眉页脚状态栏、正文划词菜单（复制 / 高亮书签 / 快速建替换规则）、章内搜正文、自动阅读、阅读时长心跳上报
@@ -983,7 +983,7 @@ class _ReaderScreenState extends State<ReaderScreen> with WidgetsBindingObserver
     return layout;
   }
 
-  /// 1:1 复刻 funread-app 双层底部阅读菜单：
+  /// 1:1 复刻 funread-android 双层底部阅读菜单：
   /// 上层：上一章 / 章节进度 / 下一章；下层：目录 / 自动阅读 / 日夜间切换 / 界面排版 / 离线缓存。
   Widget _twoTierMenu(
     BuildContext context,

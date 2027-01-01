@@ -14,7 +14,7 @@ import '../offline/offline_storage_screen.dart';
 import '../rss/rss_screens.dart';
 import '../widgets/funread_icon.dart';
 
-/// 1:1 对齐 funread-app `HomeScreen`：
+/// 1:1 对齐 funread-android `HomeScreen`：
 /// 顶部搜索栏 + 可自定义开关/排序的首页板块（最近阅读 / 置顶发现 / 订阅动态），
 /// 板块配置通过 `GET/PUT /api/v1/home/layout` 持久化到服务端。
 class HomeScreen extends StatefulWidget {

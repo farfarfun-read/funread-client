@@ -16,7 +16,7 @@ import 'support/memory_settings.dart';
 
 void main() {
   group('AppColors & AppThemeConfig', () {
-    test('日间、夜间与 E-Ink 颜色令牌与亮度反推对齐 funread-app', () {
+    test('日间、夜间与 E-Ink 颜色令牌与亮度反推对齐 funread-android', () {
       const AppThemeConfig config = AppThemeConfig();
 
       final AppColors day = AppColors.resolve(config, isNight: false);
@@ -77,7 +77,7 @@ void main() {
       expect(store.theme.mode, AppThemeMode.dark);
     });
 
-    test('showNavLabel 四档规则与 funread-app 一致', () {
+    test('showNavLabel 四档规则与 funread-android 一致', () {
       expect(
         showNavLabel(NavLabelMode.none, selected: true, itemCount: 4),
         isFalse,

@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-/// 书籍封面组件（1:1 对齐 funread-app `CoverNameAuthorOverlay`）。
+/// 书籍封面组件（1:1 对齐 funread-android `CoverNameAuthorOverlay`）。
 ///
 /// 封面地址为空或源站 404 时，展示同源默认封面底图，并在传入 [title] 时
 /// 叠加居中书名与作者文字，避免满屏单调灰块。

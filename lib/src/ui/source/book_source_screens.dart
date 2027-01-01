@@ -10,7 +10,7 @@ import '../../theme/app_colors.dart';
 import '../../theme/design_tokens.dart';
 import '../widgets/funread_icon.dart';
 
-/// 1:1 复刻 funread-app `BookSourceManageScreen`（后端 `/api/v1/pool` 驱动）：
+/// 1:1 复刻 funread-android `BookSourceManageScreen`（后端 `/api/v1/pool` 驱动）：
 /// 书源搜索、启停开关、导入 Legado 书源 JSON、可视化规则编辑与单源四阶段调试。
 class BookSourceManageScreen extends StatefulWidget {
   const BookSourceManageScreen({super.key});
@@ -259,7 +259,7 @@ class _BookSourceManageScreenState extends State<BookSourceManageScreen> {
   }
 }
 
-/// 1:1 复刻 funread-app `BookSourceEditScreen`：
+/// 1:1 复刻 funread-android `BookSourceEditScreen`：
 /// 可视化分区（基本 / 搜索 / 发现 / 详情 / 目录 / 正文 / JSON）编辑并保存回服务端。
 class BookSourceEditScreen extends StatefulWidget {
   const BookSourceEditScreen({required this.source, super.key});
@@ -550,7 +550,7 @@ class _BookSourceEditScreenState extends State<BookSourceEditScreen>
   }
 }
 
-/// 1:1 复刻 funread-app `BookSourceDebugScreen`：
+/// 1:1 复刻 funread-android `BookSourceDebugScreen`：
 /// 服务端四阶段单源追踪（搜索 → 详情 → 目录 → 首章正文），输出耗时与解析摘要。
 class BookSourceDebugScreen extends StatefulWidget {
   const BookSourceDebugScreen({required this.source, super.key});

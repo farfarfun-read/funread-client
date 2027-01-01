@@ -1,6 +1,6 @@
 import 'json.dart';
 
-/// 阅读配色主题（对齐 funread-app 常用阅读底色方案）。
+/// 阅读配色主题（对齐 funread-android 常用阅读底色方案）。
 enum ReaderThemeId {
   day('日间'),
   eye('护眼'),
@@ -24,7 +24,7 @@ enum ReaderThemeId {
   }
 }
 
-/// 翻页模式（1:1 对齐 funread-app：上下滚动 + 滑动/覆盖/无动画分页）。
+/// 翻页模式（1:1 对齐 funread-android：上下滚动 + 滑动/覆盖/无动画分页）。
 enum ReaderPageMode {
   scroll('滚动'),
   pagedSlide('滑动'),

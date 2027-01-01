@@ -16,7 +16,7 @@ import 'source_switch_sheet.dart';
 import 'toc/toc_screen.dart';
 import 'widgets/funread_icon.dart';
 
-/// 书籍详情页（1:1 复刻 funread-app `BookInfoScreen`）：
+/// 书籍详情页（1:1 复刻 funread-android `BookInfoScreen`）：
 /// 高斯模糊封面头、书名/作者/分类/来源、简介展开、换源、一键整本离线缓存到本地、目录与书签入口。
 class BookDetailScreen extends StatefulWidget {
   const BookDetailScreen({required this.ref, super.key});

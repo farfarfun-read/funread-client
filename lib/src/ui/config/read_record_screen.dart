@@ -10,7 +10,7 @@ import '../../theme/design_tokens.dart';
 
 enum _ReadRecordSort { recent, duration, name }
 
-/// 1:1 复刻 funread-app `ReadRecordScreen` + `SharedMonthHeatMap`：
+/// 1:1 复刻 funread-android `ReadRecordScreen` + `SharedMonthHeatMap`：
 /// 7 列月度阅读热力图 + 6 级色阶图例 + 搜索筛选 + 时间/时长/书名三档排序 + 书籍阅读时长排行。
 class ReadRecordScreen extends StatefulWidget {
   const ReadRecordScreen({super.key});
@@ -408,7 +408,7 @@ class _StatCard extends StatelessWidget {
   }
 }
 
-/// 1:1 对齐 funread-app `SharedMonthHeatMap`（周一至周日 7 列 + 6 级色阶）。
+/// 1:1 对齐 funread-android `SharedMonthHeatMap`（周一至周日 7 列 + 6 级色阶）。
 class MonthHeatMap extends StatelessWidget {
   const MonthHeatMap({
     required this.year,

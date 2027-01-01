@@ -22,7 +22,7 @@ class ApiException implements Exception {
 /// 后端回了 401。
 ///
 /// 单独一个类型是因为调用方的处理方式完全不同：不是弹个错误框，
-/// 而是把会话状态切回未登录并跳登录页。和 funread-web 的
+/// 而是把会话状态切回未登录并跳登录页。和 funread-admin 的
 /// `UnauthorizedError` 是同一个约定。
 class UnauthorizedException extends ApiException {
   const UnauthorizedException([super.message = '需要登录']) : super(statusCode: 401);
