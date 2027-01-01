@@ -15,12 +15,12 @@ import '../widgets/funread_icon.dart';
 
 enum BookshelfLayoutMode { list, grid }
 
-/// 对齐 funread-app 书架双样式：样式 1 分组 Tab 横滑 / 样式 2 分组文件夹下钻。
+/// 对齐 funread-android 书架双样式：样式 1 分组 Tab 横滑 / 样式 2 分组文件夹下钻。
 enum BookshelfGroupStyle { tabs, folders }
 
 enum BookshelfSortMode { pinnedAndRecent, title, unread }
 
-/// 1:1 复刻 funread-app `BookshelfScreen`：
+/// 1:1 复刻 funread-android `BookshelfScreen`：
 /// - 样式 1（分组 Tab 横滑）/ 样式 2（分组文件夹 4 封面拼图下钻）
 /// - 列表（含阅读进度条）与 3–6 列自适应网格切换 + 封面文字叠层
 /// - 长按菜单（置顶 / 编辑 / 移组 / 清理本地缓存 / 移出）+ 下拉检查更新 + 批量管理

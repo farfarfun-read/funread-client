@@ -10,7 +10,7 @@ import '../../theme/app_colors.dart';
 import '../../theme/design_tokens.dart';
 import '../widgets/funread_icon.dart';
 
-/// 1:1 复刻 funread-app `TocScreen`：
+/// 1:1 复刻 funread-android `TocScreen`：
 /// 目录 + 书签双 Tab、搜索章节、倒序切换、定位当前章、绿色「已缓存」标记。
 class TocScreen extends StatefulWidget {
   const TocScreen({

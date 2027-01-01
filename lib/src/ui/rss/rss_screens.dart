@@ -9,7 +9,7 @@ import '../../theme/app_colors.dart';
 import '../../theme/design_tokens.dart';
 import '../widgets/funread_icon.dart';
 
-/// 1:1 复刻 funread-app RSS 订阅列表页。
+/// 1:1 复刻 funread-android RSS 订阅列表页。
 class RssListScreen extends StatefulWidget {
   const RssListScreen({super.key});
 

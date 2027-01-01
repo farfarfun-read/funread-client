@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../models/json.dart';
 
-/// 对齐 funread-app `theme_mode` 四档（0 跟随系统 / 1 浅色 / 2 深色 / 3 E-Ink）。
+/// 对齐 funread-android `theme_mode` 四档（0 跟随系统 / 1 浅色 / 2 深色 / 3 E-Ink）。
 enum AppThemeMode {
   system(0, '跟随系统'),
   light(1, '浅色模式'),
@@ -22,7 +22,7 @@ enum AppThemeMode {
   }
 }
 
-/// 底栏标签显示模式（对齐 funread-app `bottomBarLabelMode`：0 无/1 恒显/2 仅选中/3 自动）。
+/// 底栏标签显示模式（对齐 funread-android `bottomBarLabelMode`：0 无/1 恒显/2 仅选中/3 自动）。
 enum NavLabelMode {
   none(0, '不显示'),
   always(1, '始终显示'),
@@ -58,7 +58,7 @@ class AppThemeConfig {
     this.bottomBarIconSize = 24,
   });
 
-  // 1:1 对齐 funread-app values/colors.xml 与 values-night/colors.xml
+  // 1:1 对齐 funread-android values/colors.xml 与 values-night/colors.xml
   static const Color dayDefaultAccent = Color(0xFF165DFF);
   static const Color dayDefaultBackground = Color(0xFFF8F8F8);
   static const Color dayDefaultBottomBackground = Color(0xFFF3F3F3);
@@ -145,7 +145,7 @@ class AppThemeConfig {
   }
 }
 
-/// 1:1 复刻 funread-app `AppColors`：所有文字色均由背景亮度反推，E-Ink 强制白底黑字。
+/// 1:1 复刻 funread-android `AppColors`：所有文字色均由背景亮度反推，E-Ink 强制白底黑字。
 @immutable
 class AppColors extends ThemeExtension<AppColors> {
   const AppColors({
@@ -187,7 +187,7 @@ class AppColors extends ThemeExtension<AppColors> {
     return resolve(const AppThemeConfig(), isNight: dark);
   }
 
-  /// 对齐 funread-app `readAppColors` 亮度反推逻辑。
+  /// 对齐 funread-android `readAppColors` 亮度反推逻辑。
   static AppColors resolve(AppThemeConfig config, {required bool isNight}) {
     if (config.mode == AppThemeMode.eInk) {
       return const AppColors(

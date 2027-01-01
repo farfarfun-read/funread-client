@@ -1,7 +1,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 
-/// 统一渲染来自 funread-app 的同源 SVG 图标（`assets/icons/<name>.svg`）。
+/// 统一渲染来自 funread-android 的同源 SVG 图标（`assets/icons/<name>.svg`）。
 ///
 /// 通过 `BlendMode.srcIn` 着色，与 Compose `Icon(painterResource(...), tint = ...)`
 /// 视觉行为一致。

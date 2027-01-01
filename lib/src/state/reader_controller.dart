@@ -10,7 +10,7 @@ import '../offline/offline_download_controller.dart';
 /// 正文页的状态机：取正文、翻章、回写进度。
 ///
 /// 目录和 [BookInfo] 由详情页**传进来**，这里不重新抓。
-/// funread-web 那边每进一次正文页都要重跑 `/reader/book` + `/reader/toc`，
+/// funread-admin 那边每进一次正文页都要重跑 `/reader/book` + `/reader/toc`，
 /// 因为它的页面状态只能从 URL 恢复；Flutter 是对象导航，没有这个约束。
 /// 省掉的不只是两次请求 —— 那两步各自都可能失败或者读到空，
 /// 而且 `BookInfo.variables` 原样带在对象上，结构上就丢不掉。

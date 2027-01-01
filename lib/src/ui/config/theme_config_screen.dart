@@ -12,7 +12,7 @@ import '../../state/theme_controller.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/design_tokens.dart';
 
-/// 1:1 复刻 funread-app `ThemeConfigScreen`：
+/// 1:1 复刻 funread-android `ThemeConfigScreen`：
 /// 4 档主题模式、预设强调色、RGB/HEX 自由取色器（日/夜强调色/背景色/底栏色）、
 /// 自定义命名主题库（保存/切换/导出/导入）、底栏定制与跨端云同步。
 class ThemeConfigScreen extends StatefulWidget {

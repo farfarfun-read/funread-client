@@ -1,7 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:funread_client/src/models/models.dart';
 
-/// 这些样例贴的是 funread-api 的真实出参形状
+/// 这些样例贴的是 funread-server 的真实出参形状
 /// （`funread_api/v1/reader.py`、`shelf.py`、`auth.py` 的 response_model）。
 /// 后端改了契约，这里应该先红。
 void main() {

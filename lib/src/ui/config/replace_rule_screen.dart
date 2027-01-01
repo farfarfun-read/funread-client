@@ -8,7 +8,7 @@ import '../../models/models.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/design_tokens.dart';
 
-/// 1:1 复刻 funread-app `ReplaceRuleScreen`：
+/// 1:1 复刻 funread-android `ReplaceRuleScreen`：
 /// 净化规则列表、启停开关、新增/编辑/删除，以及在线规则即时测试器。
 class ReplaceRuleScreen extends StatefulWidget {
   const ReplaceRuleScreen({super.key});

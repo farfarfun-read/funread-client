@@ -12,7 +12,7 @@ import '../theme/design_tokens.dart';
 import 'book_cover.dart';
 import 'book_sheet.dart';
 
-/// 1:1 对齐 funread-app `SearchScreen`：
+/// 1:1 对齐 funread-android `SearchScreen`：
 /// 搜索历史持久化芯片、精准匹配过滤开关、多源结果卡片与统计栏。
 class SearchScreen extends StatefulWidget {
   const SearchScreen({this.settingsStore, super.key});

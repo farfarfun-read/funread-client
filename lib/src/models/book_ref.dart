@@ -7,7 +7,7 @@ import 'search.dart';
 /// 搜索结果 → 详情 → 目录 → 正文 → 进度回写的整条链上一路同行，摊成五个
 /// 参数往下传，少传一个的表现是 404 或者静默读到空，而不是编译错误。
 ///
-/// 和 funread-web 的差别在这里：web 把这组值塞在 URL query 里（刷新要能恢复），
+/// 和 funread-admin 的差别在这里：web 把这组值塞在 URL query 里（刷新要能恢复），
 /// Flutter 是对象导航，直接把它当路由参数传，顺带也就不会在序列化时丢字段。
 class BookRef {
   const BookRef({

@@ -1,5 +1,5 @@
 name: funread_client
-description: "FunRead 的 Flutter 全端客户端：100% 还原 funread-app 界面，所有后端能力由 funread-api 承接，支持本地单本小说离线缓存。"
+description: "FunRead 的 Flutter 全端客户端：100% 还原 funread-android 界面，所有后端能力由 funread-server 承接，支持本地单本小说离线缓存。"
 publish_to: "none"
 version: 0.2.0+1
 
@@ -17,7 +17,7 @@ dependencies:
   # 本地偏好持久化：后端地址、设备 Token、主题配置与阅读排版设置。
   shared_preferences: ^2.5.6
 
-  # 1:1 渲染从 funread-app 矢量 XML 转换而来的 106 枚 SVG 图标。
+  # 1:1 渲染从 funread-android 矢量 XML 转换而来的 106 枚 SVG 图标。
   flutter_svg: ^2.0.17
 
   # 单本小说本地离线缓存（原生 5 端走应用支持目录文件存储，Web 端走 IndexedDB）。

@@ -22,7 +22,7 @@ import '../source/book_source_screens.dart';
 import '../widgets/funread_icon.dart';
 import 'main_nav.dart';
 
-/// 1:1 复刻 funread-app `MainScreen`：
+/// 1:1 复刻 funread-android `MainScreen`：
 /// 4 Tab（主页 / 书架[默认] / 发现 / 我的）+ PageView + 窄屏底栏 / 宽屏左侧 72dp NavRail。
 class MainScreen extends StatefulWidget {
   const MainScreen({
@@ -130,7 +130,7 @@ class _MainScreenState extends State<MainScreen> {
   }
 }
 
-/// 1:1 对齐 funread-app `MyConfigScreen` 分组布局与全功能入口。
+/// 1:1 对齐 funread-android `MyConfigScreen` 分组布局与全功能入口。
 class _MyTab extends StatelessWidget {
   const _MyTab({required this.onPush});
 
@@ -176,8 +176,8 @@ class _MyTab extends StatelessWidget {
       applicationVersion: '0.2.0',
       children: const <Widget>[
         Text(
-          'FunRead 全端 Flutter 客户端：1:1 复刻 funread-app 界面，'
-          '所有规则解析与书源管理由 funread-api 承接，支持单本小说本地离线缓存。',
+          'FunRead 全端 Flutter 客户端：1:1 复刻 funread-android 界面，'
+          '所有规则解析与书源管理由 funread-server 承接，支持单本小说本地离线缓存。',
         ),
       ],
     );

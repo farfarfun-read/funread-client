@@ -9,7 +9,7 @@ import '../../models/models.dart';
 import '../../theme/app_colors.dart';
 import '../../theme/design_tokens.dart';
 
-/// 1:1 复刻 funread-app `AllBookmarkScreen`：
+/// 1:1 复刻 funread-android `AllBookmarkScreen`：
 /// 搜索书签、按书籍分组展示、编辑笔记、删除与 Markdown 导出。
 class AllBookmarkScreen extends StatefulWidget {
   const AllBookmarkScreen({super.key});
