@@ -1,7 +1,7 @@
 name: funread_client
 description: "FunRead 的 Flutter 全端客户端：100% 还原 funread-app 界面，所有后端能力由 funread-api 承接，支持本地单本小说离线缓存。"
 publish_to: "none"
-version: 0.2.0+1
+version: 1.2.13+2
 
 environment:
   # CI 固定在 Flutter 3.47.7 / Dart 3.13.5 上跑。
